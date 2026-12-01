@@ -1,11 +1,15 @@
 /*
-	<column class="splitter_pane"></column>
+	<column class="splitter_pane width-25"></column>
 	<x-splitter axis="x" name="left"></x-splitter>
-	<column class="splitter_fill"></column>
+	<column class="splitter_fill min-width-50"></column>
 
 	Dragging the splitter resizes the neighbouring .splitter_pane, the .splitter_fill pane takes the rest. Double-click resets it.
 	axis="x" resizes widths (in a <row>), axis="y" resizes heights (in a <column>).
-	Per pane, --splitter-default, --splitter-min and --splitter-max override the defaults below.
+	A pane starts at its own width and stays within its min-width and max-width (heights for axis="y"), so Core's sizing classes set them.
+	Without them, a pane starts at 300px and stays between 200px and 100%.
+	A fill's min-width (min-height) stops a drag from pushing it smaller. A narrow window can still squeeze it, instead of the row overflowing.
+	Core's sizing classes apply at every screen width: below 600px, where the panes stack, add the s- variant too, like s-width-100.
+	While dragging, the splitter has .dragging and the pane it resizes has .splitter_resizing.
 	A named splitter saves its size per page in localStorage under "x.XE.Splitter", as {page: {name: size}}. Names are unique per page.
 */
 
@@ -39,8 +43,10 @@ export default class Splitter extends HTMLElement {
 	static {
 		/*
 			Added to the page once, not to a shadow root: it styles the panes and the page too, and @property only works at the document level.
-			A layer of its own, after Core.css: it wins over Core's classes where both apply, and plain page CSS still wins over it.
-			The tokens have fallbacks, so it works without Core.css too.
+			Two layers, so Core.css needs no changes:
+				The defaults join Core's own layout layer. Core.css declares it right before its sizing classes, so classes like width-25 and min-width-50 win over the defaults.
+				The mechanics get a layer of their own, after Core.css: Core's classes can't break the resizing, and plain page CSS still wins over both.
+			Without Core.css both layers are created here in the same order, and the tokens have fallbacks, so it works too.
 		*/
 		Splitter.#style_sheet.replaceSync(`
 			/* Not inherited: a nested pane never picks up its parent pane's size */
@@ -49,27 +55,54 @@ export default class Splitter extends HTMLElement {
 				inherits: false;
 			}
 
+			@layer Core.layout {
+				/* Below Core's small-screen breakpoint the panes stack, so there is nothing to resize */
+				@media (width > 600px) {
+					:has(> x-splitter[axis="x"]) > .splitter_pane {
+						width: 300px;
+						min-width: 200px;
+						max-width: 100%;
+					}
+
+					:has(> x-splitter[axis="y"]) > .splitter_pane {
+						height: 300px;
+						min-height: 200px;
+						max-height: 100%;
+					}
+
+					/* A fill's minimum while dragging, unless a class like min-width-50 sets one */
+					:has(> x-splitter[axis="x"]) > .splitter_fill { min-width: 0; }
+					:has(> x-splitter[axis="y"]) > .splitter_fill { min-height: 0; }
+				}
+			}
+
 			@layer x_splitter {
 				x-splitter { display: none; }
 
-				/* Below Core's small-screen breakpoint the panes stack, so there is nothing to resize */
 				@media (width > 600px) {
+					/*
+						Panes never shrink on their own, so the size you drag to is the size you get.
+						Until a size is saved the basis is auto, so the pane starts at its own width (or height).
+					*/
 					.splitter_pane {
-						--splitter-default: 300px;
-						--splitter-min: 200px;
-						--splitter-max: 100%;
-
-						flex: 0 0 clamp(var(--splitter-min), var(--splitter-size, var(--splitter-default)), var(--splitter-max));
+						flex: 0 0 var(--splitter-size, auto);
 						box-sizing: border-box;
-						min-width: 0;
-						min-height: 0;
 					}
 
-					.splitter_fill {
-						flex: 1 1 0;
-						min-width: 0;
-						min-height: 0;
-					}
+					.splitter_fill { flex: 1 1 0; }
+
+					/*
+						A fill's minimum only holds while dragging: it stops the drag there, but a narrow window can still squeeze the fill instead of the row overflowing.
+						revert-layer hands the value back to the layers below, where a class like min-width-50 sets it.
+					*/
+					:has(> x-splitter[axis="x"]) > .splitter_fill { min-width: 0; }
+					:has(> x-splitter[axis="y"]) > .splitter_fill { min-height: 0; }
+					:has(> x-splitter.dragging[axis="x"]) > .splitter_fill { min-width: revert-layer; }
+					:has(> x-splitter.dragging[axis="y"]) > .splitter_fill { min-height: revert-layer; }
+
+					/* While dragging, only the pane being resized can shrink: it stops where a fill reaches its minimum, and nothing else moves */
+					:has(> x-splitter.dragging) > :not(.splitter_resizing) { flex-shrink: 0; }
+					.splitter_pane.splitter_resizing { flex-shrink: 1; }
 
 					x-splitter {
 						display: block;
@@ -198,6 +231,11 @@ export default class Splitter extends HTMLElement {
 
 		this.setPointerCapture(event.pointerId);
 
+		// While dragging, a fill's minimum holds and only this pane can shrink, so the drag stops there.
+		PANE.classList.add("splitter_resizing");
+		this.classList.add("dragging");
+
+		// Measured after the classes are on: if a narrow window had squeezed a fill below its minimum, the pane has just made room for it.
 		this.#drag = {
 			"pane": PANE,
 			"axis": AXIS,
@@ -207,8 +245,6 @@ export default class Splitter extends HTMLElement {
 			"size_start": this.#size(PANE, AXIS),
 			"moved": false
 		};
-
-		this.classList.add("dragging");
 	}
 
 	#pointer_move(event) {
@@ -228,7 +264,7 @@ export default class Splitter extends HTMLElement {
 
 
 		// A click without movement changes nothing.
-		// Writing back the size as rendered keeps the stored value within the limits.
+		// Writing back the size as rendered keeps the stored value within the limits, a fill's minimum included, so it happens before the classes come off.
 		if (this.#drag["moved"]) {
 			const SIZE = Math.round(this.#size(this.#drag["pane"], this.#drag["axis"]));
 
@@ -236,6 +272,7 @@ export default class Splitter extends HTMLElement {
 			this.#save(SIZE);
 		}
 
+		this.#drag["pane"].classList.remove("splitter_resizing");
 		this.#drag = null;
 		this.classList.remove("dragging");
 	}
