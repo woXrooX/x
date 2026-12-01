@@ -1,11 +1,12 @@
 /*
 	<column class="splitter-pane"></column>
-	<x-splitter axis="x"></x-splitter>
+	<x-splitter axis="x" name="left"></x-splitter>
 	<column class="splitter-fill"></column>
 
 	Dragging the splitter resizes the neighbouring .splitter-pane, the .splitter-fill pane takes the rest. Double-click resets it.
 	axis="x" resizes widths (in a <row>), axis="y" resizes heights (in a <column>).
 	Per pane, --splitter-default, --splitter-min and --splitter-max override the defaults below.
+	A named splitter saves its size per page in localStorage under "x.XE.Splitter", as {page: {name: size}}. Names are unique per page.
 */
 
 export default class Splitter extends HTMLElement {
@@ -27,6 +28,8 @@ export default class Splitter extends HTMLElement {
 			"gap": "rowGap"
 		}
 	};
+
+	static #STORAGE_KEY = "x.XE.Splitter";
 
 	static #style_sheet = new CSSStyleSheet();
 
@@ -137,6 +140,13 @@ export default class Splitter extends HTMLElement {
 	}
 
 
+	/////////// Helpers
+
+	static #load() {
+		return JSON.parse(localStorage.getItem(Splitter.#STORAGE_KEY)) ?? {};
+	}
+
+
 	/////////////////////////// Object
 
 	/////////// Variables
@@ -162,6 +172,13 @@ export default class Splitter extends HTMLElement {
 		const GAP = getComputedStyle(this.parentElement)[this.#axis()["gap"]];
 
 		this.style.setProperty("--splitter-gap", GAP);
+
+
+		// Restored on connect, so the page is painted with it right away
+		const PANE = this.#pane();
+		const SIZE = Splitter.#load()[window.x.Router.current_route.name]?.[this.getAttribute("name")];
+
+		if (PANE != null && SIZE != undefined) this.#write(PANE, SIZE);
 	}
 
 
@@ -211,8 +228,12 @@ export default class Splitter extends HTMLElement {
 
 		// A click without movement changes nothing.
 		// Writing back the size as rendered keeps the stored value within the limits.
-		if (this.#drag["moved"])
-			this.#write(this.#drag["pane"], this.#size(this.#drag["pane"], this.#drag["axis"]));
+		if (this.#drag["moved"]) {
+			const SIZE = Math.round(this.#size(this.#drag["pane"], this.#drag["axis"]));
+
+			this.#write(this.#drag["pane"], SIZE);
+			this.#save(SIZE);
+		}
 
 		this.#drag = null;
 		this.classList.remove("dragging");
@@ -221,6 +242,27 @@ export default class Splitter extends HTMLElement {
 	// Back to the pane's default size
 	#reset() {
 		this.#pane()?.style.removeProperty("--splitter-size");
+		this.#save(null);
+	}
+
+	// Saves the size for the current page; null forgets it. Splitters without a name aren't saved.
+	#save(size) {
+		const PAGE = window.x.Router.current_route.name;
+		const NAME = this.getAttribute("name");
+
+		if (PAGE == null || NAME == null) return;
+
+
+		const SIZES = Splitter.#load();
+
+		if (size == null) delete SIZES[PAGE]?.[NAME];
+
+		else {
+			SIZES[PAGE] ??= {};
+			SIZES[PAGE][NAME] = size;
+		}
+
+		localStorage.setItem(Splitter.#STORAGE_KEY, JSON.stringify(SIZES));
 	}
 
 	#write(pane, size) {
