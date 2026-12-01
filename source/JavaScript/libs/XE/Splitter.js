@@ -109,7 +109,8 @@ export default class Splitter extends HTMLElement {
 					x-splitter::after {
 						content: "";
 						position: absolute;
-						background-color: var(--color-brand-tint-8, Highlight);
+						background-color: var(--color-brand, Highlight);
+						border-radius: var(--radius, 5px);
 						opacity: 0;
 						transition: opacity var(--transition-velocity, 200ms);
 					}
