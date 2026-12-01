@@ -19,15 +19,17 @@ if __name__ != "__main__":
 	# Convert a wall-clock value (string or datetime) in timezone (string or ZoneInfo) to an aware UTC datetime.
 	# A value that already carries an offset keeps it, and timezone is ignored.
 	def timezone_to_UTC(timestamp, timezone):
-		if isinstance(timestamp, str): timestamp = datetime.fromisoformat(timestamp)
+		try:
+			if isinstance(timestamp, str): timestamp = datetime.fromisoformat(timestamp)
 
-		if timestamp.tzinfo is None:
-			if isinstance(timezone, str): timezone = ZoneInfo(timezone)
+			if timestamp.tzinfo is None:
+				if isinstance(timezone, str): timezone = ZoneInfo(timezone)
 
-			timestamp = timestamp.replace(tzinfo=timezone)
+				timestamp = timestamp.replace(tzinfo=timezone)
 
-		return timestamp.astimezone(ZoneInfo("UTC"))
+			return timestamp.astimezone(ZoneInfo("UTC"))
 
+		except: return Response.make(type="error", message="timezone_to_UTC")
 
 
 	# Return the ZoneInfo for a timezone name, or an error Response.
