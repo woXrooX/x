@@ -1,9 +1,9 @@
 /*
-	<column class="splitter-pane"></column>
+	<column class="splitter_pane"></column>
 	<x-splitter axis="x" name="left"></x-splitter>
-	<column class="splitter-fill"></column>
+	<column class="splitter_fill"></column>
 
-	Dragging the splitter resizes the neighbouring .splitter-pane, the .splitter-fill pane takes the rest. Double-click resets it.
+	Dragging the splitter resizes the neighbouring .splitter_pane, the .splitter_fill pane takes the rest. Double-click resets it.
 	axis="x" resizes widths (in a <row>), axis="y" resizes heights (in a <column>).
 	Per pane, --splitter-default, --splitter-min and --splitter-max override the defaults below.
 	A named splitter saves its size per page in localStorage under "x.XE.Splitter", as {page: {name: size}}. Names are unique per page.
@@ -54,10 +54,10 @@ export default class Splitter extends HTMLElement {
 
 				/* Below Core's small-screen breakpoint the panes stack, so there is nothing to resize */
 				@media (width > 600px) {
-					.splitter-pane {
-						--splitter-default: 250px;
-						--splitter-min: 150px;
-						--splitter-max: 35%;
+					.splitter_pane {
+						--splitter-default: 300px;
+						--splitter-min: 200px;
+						--splitter-max: 100%;
 
 						flex: 0 0 clamp(var(--splitter-min), var(--splitter-size, var(--splitter-default)), var(--splitter-max));
 						box-sizing: border-box;
@@ -65,7 +65,7 @@ export default class Splitter extends HTMLElement {
 						min-height: 0;
 					}
 
-					.splitter-fill {
+					.splitter_fill {
 						flex: 1 1 0;
 						min-width: 0;
 						min-height: 0;
@@ -270,13 +270,13 @@ export default class Splitter extends HTMLElement {
 		pane.style.setProperty("--splitter-size", `${Math.round(size)}px`);
 	}
 
-	// The neighbouring .splitter-pane, the previous one first.
+	// The neighbouring .splitter_pane, the previous one first.
 	#pane() {
 		const PREVIOUS = this.previousElementSibling;
 		const NEXT = this.nextElementSibling;
 
-		if (PREVIOUS?.classList.contains("splitter-pane")) return PREVIOUS;
-		if (NEXT?.classList.contains("splitter-pane")) return NEXT;
+		if (PREVIOUS?.classList.contains("splitter_pane")) return PREVIOUS;
+		if (NEXT?.classList.contains("splitter_pane")) return NEXT;
 
 		return null;
 	}
