@@ -1,4 +1,7 @@
-import { timestamp_to_human_readable_v1, timestamptz_to_local_timestamp } from "/JavaScript/modules/datetime/datetime.js";
+import {
+	timestamp_to_human_readable_v1,
+	timestamptz_to_local_timestamp
+} from "/JavaScript/modules/time/time.js";
 
 export function before() {
 	window.x.Head.set_title("users");

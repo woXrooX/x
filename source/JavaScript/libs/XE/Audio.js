@@ -1,4 +1,4 @@
-import { seconds_to_time } from "/JavaScript/modules/datetime/datetime.js";
+import { seconds_to_time } from "/JavaScript/modules/time/time.js";
 
 export default class x_Audio extends HTMLElement {
 	/////////////////////////// Static
