@@ -72,6 +72,9 @@ if __name__ != "__main__":
 		initialized = False
 		DB_pool = None
 
+		MINUS_INFINITY = "-infinity"
+		INFINITY = "infinity"
+
 
 		######### APIs / Methods
 
