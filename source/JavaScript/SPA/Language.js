@@ -70,19 +70,19 @@ export default class Language extends HTMLElement{
 			const buttons = document.body.querySelectorAll("modal > main > column > button");
 
 			for (const button of buttons) button.onclick = ()=>{
-				Lang.switch_to(button.name);
+				Language.switch_to(button.name);
 				x.Modal.hide();
 			}
 		});
 
 		return `
-			<span id="header_language_modal">${Lang.code_to_flag(Lang.CURRENT)}</span>
+			<span id="header_language_modal">${Language.code_to_flag(Language.CURRENT)}</span>
 
-			<x-tooltip class="padding-1 text-size-0-6rem">${window.Lang.use("change_language")}</x-tooltip>
+			<x-tooltip class="padding-1 text-size-0-6rem">${Language.use("change_language")}</x-tooltip>
 
 			<x-modal trigger_selector="span#header_language_modal" modal_func="change_language">
 				<column class="padding-2 gap-1">
-					<p class="text-align-center text-size-1-5rem text-color-main">${window.Lang.use("change_language")}</p>
+					<p class="text-align-center text-size-1-5rem text-color-main">${Language.use("change_language")}</p>
 
 					${build_buttons_HTML()}
 				</column>
@@ -97,7 +97,7 @@ export default class Language extends HTMLElement{
 					class="
 						btn
 						btn-clean
-						${Lang.CURRENT == code ? "disabled" : ''}
+						${Language.CURRENT == code ? "disabled" : ''}
 
 						display-flex
 						flex-row
@@ -108,8 +108,8 @@ export default class Language extends HTMLElement{
 
 					name="${code}"
 				>
-					<span>${Lang.code_to_flag(code)}</span>
-					<span>${Lang.use(code)}</span>
+					<span>${Language.code_to_flag(code)}</span>
+					<span>${Language.use(code)}</span>
 				</button>
 			`;
 
@@ -132,7 +132,5 @@ export default class Language extends HTMLElement{
 	}
 }
 
-// Lang is alias to Language
-window.Lang = Language;
-
-window.Language = Language;
+window.x["Language"] = Language;
+window.x["Lang"] = Language;
