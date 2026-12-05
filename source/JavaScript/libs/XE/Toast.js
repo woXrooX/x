@@ -8,10 +8,10 @@ export default class Toast extends HTMLElement{
 	static new(type, content){
 		if(!!type === false || !!content === false){
 			type = "warning";
-			content = "Toast: " + Lang.use("invalid_value");
+			content = "Toast: " + x.Lang.use("invalid_value");
 		}
 
-		document.querySelector(Toast.#selector).innerHTML += `<x-toast type="${type}">${window.Lang.use(content)}</x-toast>`;
+		document.querySelector(Toast.#selector).innerHTML += `<x-toast type="${type}">${x.Lang.use(content)}</x-toast>`;
 
 		// Auto Remove After N Seconds
 		setTimeout(()=>{document.querySelector(Toast.#selector).firstChild?.remove();}, Toast.#auto_dismiss_timer);
@@ -110,7 +110,7 @@ export default class Toast extends HTMLElement{
 						name="type_${this.type_name}"
 						color="var(--color-${this.type_name})"
 					></x-svg>
-					<content>${window.Lang.use(this.textContent)}</content>
+					<content>${x.Lang.use(this.textContent)}</content>
 				</main>
 				<x-svg name="x" for="dismiss"></x-svg>
 			</toast>

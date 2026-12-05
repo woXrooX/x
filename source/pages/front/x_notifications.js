@@ -8,7 +8,7 @@ export default function main() {
 			<row class="surface-v1 padding-2 flex-row justify-content-space-between align-items-center">
 				<row class="flex-row gap-0-5 width-auto align-items-center justify-content-flex-start">
 					<x-link go="history:back" class="btn btn-primary"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
-					<p>${Lang.use("notifications")}</p>
+					<p>${x.Lang.use("notifications")}</p>
 				</row>
 
 				${build_actions_HTML()}
@@ -62,7 +62,7 @@ export async function after() {
 		let notifications = await window.x.Request.make({ payload: {for: "get_all_notifications"} });
 
 		if ("data" in notifications) notifications = notifications["data"];
-		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${Lang.use("no_notifications")}</p>`;
+		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_notifications")}</p>`;
 
 		let HTML = '';
 
@@ -85,7 +85,7 @@ export async function after() {
 						${notification["seen"] == 1 ? "filter_grayscale_90" : ''}
 					"
 				>
-					<p class="width-100 text-size-0-8rem">${Lang.use(notification["event"]+"_in_app_s").x_format({
+					<p class="width-100 text-size-0-8rem">${x.Lang.use(notification["event"]+"_in_app_s").x_format({
 						"recipient": notification["recipient"],
 						"sender": notification["sender"],
 						"content_TEXT": notification["content_TEXT"],

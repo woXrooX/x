@@ -83,7 +83,7 @@ export default class Form {
 			Form.#response({
 				form: event.target,
 				type: "error",
-				message: window.Lang.use("invalid_response"),
+				message: x.Lang.use("invalid_response"),
 				field: event.target.getAttribute("for")
 			});
 
@@ -151,7 +151,7 @@ export default class Form {
 		const p_element = form.querySelector(`p[for=${CSS.escape(field)}]`);
 
 		// Above submit button
-		if (!!message != false && !!p_element === true) p_element.innerHTML = `<span class="text-color-${type}">${window.Lang.use(message)}</span>`;
+		if (!!message != false && !!p_element === true) p_element.innerHTML = `<span class="text-color-${type}">${x.Lang.use(message)}</span>`;
 
 		const field_element = form.querySelector(`[name=${CSS.escape(field)}]`);
 

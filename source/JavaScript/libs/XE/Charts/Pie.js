@@ -28,9 +28,9 @@
 		},
 		"center": {
 			"visible": true/false,
-			"title": string (default Lang.use("total"))
+			"title": string (default x.Lang.use("total"))
 		},
-		"empty": string (default Lang.use("no_data"))
+		"empty": string (default x.Lang.use("no_data"))
 	}
 
 	Lang keys:
@@ -611,7 +611,7 @@ export class Pie extends HTMLElement {
 
 		const round = Pie.#round;
 		if (this.#total <= 0) {
-			const empty_text = String(this.#options?.empty ?? Lang.use("no_data"));
+			const empty_text = String(this.#options?.empty ?? x.Lang.use("no_data"));
 			this.#svg.innerHTML = `<text x="${round(width / 2)}" y="${round(height / 2)}" text-anchor="middle" dominant-baseline="middle">${escape_HTML(empty_text)}</text>`;
 			return;
 		}
@@ -692,7 +692,7 @@ export class Pie extends HTMLElement {
 		if (!this.#center_title || !this.#layout) return;
 		const max_width = this.#layout.inner * 1.6;
 		const item = this.#active_index >= 0 ? this.#items[this.#active_index] : null;
-		const title = item ? this.#name_text(item) : String(this.#options?.center?.title ?? Lang.use("total"));
+		const title = item ? this.#name_text(item) : String(this.#options?.center?.title ?? x.Lang.use("total"));
 		const value = item ? this.#share_text(item) : this.#format_value(this.#total);
 		this.#center_title.textContent = this.#fit_text(title, max_width);
 		this.#center_value.textContent = this.#fit_text(value, max_width, "center_value");

@@ -25,7 +25,7 @@ export async function after() {
 	let user = await window.x.Request.make({ payload: {for:"get:user"} });
 
 	if ("data" in user) user = user["data"];
-	else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${Lang.use("no_data")}</p>`;
+	else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_data")}</p>`;
 
 	DOM.build("row.actions", async function build_actions_HTML() {
 		return `
@@ -117,9 +117,9 @@ export async function after() {
 	DOM.build("column.log_in_records", async () => {
 		let log_in_records = await window.x.Request.make({ payload: {for: "get:user_log_in_records"} });
 
-		if (log_in_records["type"] != "success") return `<p class="surface-${log_in_records["type"]} width-100 padding-1 text-size-0-8rem">${window.Lang.use(log_in_records["message"])}</p>`;
+		if (log_in_records["type"] != "success") return `<p class="surface-${log_in_records["type"]} width-100 padding-1 text-size-0-8rem">${x.Lang.use(log_in_records["message"])}</p>`;
 		else if ("data" in log_in_records) log_in_records = log_in_records["data"];
-		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${Lang.use("no_data")}</p>`;
+		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_data")}</p>`;
 
 
 		return window.x.Table.build(

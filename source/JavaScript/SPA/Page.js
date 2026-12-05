@@ -12,9 +12,9 @@ export default class Page {
 			if ("app_is_down" in window.x["configurations"]["tools"]) {
 				window.Main.render(Main.situational_content(
 					"info",
-					Lang.use(window.x["configurations"]["tools"]["app_is_down"]["title"]),
-					Lang.use(window.x["configurations"]["tools"]["app_is_down"]["description"]),
-					Lang.use(window.x["configurations"]["tools"]["app_is_down"]["title"])
+					x.Lang.use(window.x["configurations"]["tools"]["app_is_down"]["title"]),
+					x.Lang.use(window.x["configurations"]["tools"]["app_is_down"]["description"]),
+					x.Lang.use(window.x["configurations"]["tools"]["app_is_down"]["title"])
 				));
 
 				return;
@@ -42,7 +42,7 @@ export default class Page {
 				console.trace(error);
 			}
 
-			else window.Main.render(Main.situational_content("warning", Lang.use("warning"), Lang.use("something_went_wrong")));
+			else window.Main.render(Main.situational_content("warning", x.Lang.use("warning"), x.Lang.use("something_went_wrong")));
 
 			window.Footer.handle();
 		}

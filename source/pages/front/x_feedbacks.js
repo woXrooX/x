@@ -66,16 +66,16 @@ export async function after(){
 		return `
 			<section class="table-container width-100">
 				<table>
-					<caption>${Lang.use("feedbacks")}</caption>
+					<caption>${x.Lang.use("feedbacks")}</caption>
 					<thead>
 						<tr>
 							<th>Feedback ID</th>
 							<th>User ID</th>
-							<th>${window.Lang.use("full_name")}</th>
-							<th>${window.Lang.use("eMail")}</th>
-							<th>${window.Lang.use("feedback_text")}</th>
-							<th>${window.Lang.use("page")}</th>
-							<th>${window.Lang.use("created_at")}</th>
+							<th>${x.Lang.use("full_name")}</th>
+							<th>${x.Lang.use("eMail")}</th>
+							<th>${x.Lang.use("feedback_text")}</th>
+							<th>${x.Lang.use("page")}</th>
+							<th>${x.Lang.use("created_at")}</th>
 							<th>Actions</th>
 						</tr>
 					</thead>

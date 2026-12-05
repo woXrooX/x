@@ -11,15 +11,15 @@ export default function main(){
 				autocomplete="off"
 				class="surface-v1 padding-5 gap-1" x-toast="on:any:message"
 			>
-				<h2>${window.Lang.use("reset_password")}</h2>
+				<h2>${x.Lang.use("reset_password")}</h2>
 
 				<label>
-					<p for="new_password">${window.Lang.use("new_password")}</p>
+					<p for="new_password">${x.Lang.use("new_password")}</p>
 					<input type="password" name="new_password" minlength="${window.x["configurations"]['password']['min_length']}" maxlength="${window.x["configurations"]['password']['max_length']}">
 				</label>
 
 				<label>
-					<p for="confirm_new_password">${window.Lang.use("confirm_new_password")}</p>
+					<p for="confirm_new_password">${x.Lang.use("confirm_new_password")}</p>
 					<input type="password" name="confirm_new_password" minlength="${window.x["configurations"]['password']['min_length']}" maxlength="${window.x["configurations"]['password']['max_length']}"><br>
 				</label>
 

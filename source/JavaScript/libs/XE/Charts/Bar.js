@@ -531,7 +531,7 @@ export class Bar extends HTMLElement {
 		const font_size = parseFloat(getComputedStyle(this.#plot).fontSize) || 12;
 
 		if (this.#items.length === 0) {
-			const empty_text = String(this.#options?.empty ?? Lang.use("no_data"));
+			const empty_text = String(this.#options?.empty ?? x.Lang.use("no_data"));
 			this.#svg.innerHTML = `<text x="${round(width / 2)}" y="${round(height / 2)}" text-anchor="middle" dominant-baseline="middle">${escape_HTML(empty_text)}</text>`;
 			return;
 		}

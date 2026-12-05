@@ -469,7 +469,7 @@ export default class Select extends HTMLElement {
 		this.#trigger_element.style.setProperty("anchor-name", `--x_select_${this.#ID}`);
 		this.#dropdown_element.style.setProperty("position-anchor", `--x_select_${this.#ID}`);
 
-		this.#search_element.placeholder = window.Lang.use("type_to_search");
+		this.#search_element.placeholder = x.Lang.use("type_to_search");
 
 		// "inert", for the reasons in formDisabledCallback
 		this.#trigger_element.inert = this.matches(":disabled");
@@ -601,7 +601,7 @@ export default class Select extends HTMLElement {
 
 		// Empty: everything is picked (or there are no options), or nothing matches the search
 		this.#empty_element.hidden = this.#view.length > 0;
-		this.#empty_element.textContent = window.Lang.use(term === '' ? "no_data" : "no_matches");
+		this.#empty_element.textContent = x.Lang.use(term === '' ? "no_data" : "no_matches");
 
 		// The active option left the list: the nearest one the user can pick takes over, from its place down, then up
 		if (this.#view.includes(this.#active_record) === false) {
@@ -614,7 +614,7 @@ export default class Select extends HTMLElement {
 	#render_control(selected_records) {
 		const has_chips = selected_records.length > 0;
 
-		this.#placeholder_element.textContent = this.getAttribute("placeholder") ?? window.Lang.use("please_select");
+		this.#placeholder_element.textContent = this.getAttribute("placeholder") ?? x.Lang.use("please_select");
 		this.#placeholder_element.hidden = has_chips;
 
 		this.#chips_element.replaceChildren(...selected_records.map((record) => this.#create_chip_element(record)));
@@ -657,7 +657,7 @@ export default class Select extends HTMLElement {
 
 		// The third argument is where the browser shows its validation message
 		if (this.hasAttribute("required") && selected_records.length === 0)
-			this.#internals.setValidity({valueMissing: true}, window.Lang.use("please_select"), this.#trigger_element ?? undefined);
+			this.#internals.setValidity({valueMissing: true}, x.Lang.use("please_select"), this.#trigger_element ?? undefined);
 		else this.#internals.setValidity({});
 	}
 

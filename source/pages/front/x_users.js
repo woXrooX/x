@@ -30,30 +30,30 @@ export default async function main() {
 	function build_modal_form_create_user_HTML(){
 		return `
 			<x-svg id="modal_form_create_user" name="person_add" class="btn btn-primary" color="white"></x-svg>
-			<x-tooltip trigger_selector="x-svg#modal_form_create_user" class="padding-1 text-size-0-6rem">${Lang.use("create_user")}</x-tooltip>
+			<x-tooltip trigger_selector="x-svg#modal_form_create_user" class="padding-1 text-size-0-6rem">${x.Lang.use("create_user")}</x-tooltip>
 			<x-modal trigger_selector="x-svg#modal_form_create_user">
 				<form for="create_user" class="padding-2" x-modal="on:success:hide" x-toast="on:any:message">
-					<p class="text-align-center text-size-1-5rem">${Lang.use("create_user")}</p>
+					<p class="text-align-center text-size-1-5rem">${x.Lang.use("create_user")}</p>
 
 					<row class="gap-0-5">
 						<label>
-							<p for="first_name">${window.Lang.use("first_name")}</p>
+							<p for="first_name">${x.Lang.use("first_name")}</p>
 							<input type="text" name="first_name">
 						</label>
 
 						<label>
-							<p for="last_name">${window.Lang.use("last_name")}</p>
+							<p for="last_name">${x.Lang.use("last_name")}</p>
 							<input type="text" name="last_name">
 						</label>
 					</row>
 
 					<label>
-						<p for="eMail">${window.Lang.use("eMail")}</p>
+						<p for="eMail">${x.Lang.use("eMail")}</p>
 						<input type="email" name="eMail">
 					</label>
 
 					<label>
-						<p for="password">${window.Lang.use("password")}</p>
+						<p for="password">${x.Lang.use("password")}</p>
 						<input type="password" name="password">
 					</label>
 
@@ -76,7 +76,7 @@ export async function after() {
 		async function build_live_users_count_HTML() {
 			const live_users_count = await window.x.Request.make({ payload: {for:"get_live_users_count"} });
 
-			if (!("data" in live_users_count)) return `<p class="width-100 text-size-0-8rem surface-info padding-1">${Lang.use("no_data")}</p>`;
+			if (!("data" in live_users_count)) return `<p class="width-100 text-size-0-8rem surface-info padding-1">${x.Lang.use("no_data")}</p>`;
 
 			return `
 				<column class="padding-2 surface-v1 min-width-200px width-auto">
@@ -90,9 +90,9 @@ export async function after() {
 	DOM.build("column.table", async function build_users_HTML() {
 		let users = await window.x.Request.make({ payload: {for: "get:users"} });
 
-		if (users["type"] != "success") return `<p class="surface-${users["type"]} width-100 padding-1 text-size-0-8rem">${window.Lang.use(users["message"])}</p>`;
+		if (users["type"] != "success") return `<p class="surface-${users["type"]} width-100 padding-1 text-size-0-8rem">${x.Lang.use(users["message"])}</p>`;
 		else if ("data" in users) users = users["data"];
-		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${Lang.use("no_data")}</p>`;
+		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_data")}</p>`;
 
 		return window.x.Table.build(
 			{

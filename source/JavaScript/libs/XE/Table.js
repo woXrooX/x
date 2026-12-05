@@ -829,7 +829,7 @@ export default class Table extends HTMLElement {
 	};
 
 	#show_empty_state = () => {
-		this.#empty_state_element.firstElementChild.innerHTML = window.Lang.use(this.#search === null ? "no_data" : "no_matches");
+		this.#empty_state_element.firstElementChild.innerHTML = x.Lang.use(this.#search === null ? "no_data" : "no_matches");
 		this.#tbody_element.appendChild(this.#empty_state_element);
 	};
 
@@ -973,7 +973,7 @@ export default class Table extends HTMLElement {
 			this.#JSON["page_size"] === false
 		) return '';
 
-		const label = this.#page_size === "all" ? window.Lang.use("all") : this.#page_size;
+		const label = this.#page_size === "all" ? x.Lang.use("all") : this.#page_size;
 
 		return `
 			<select
@@ -994,7 +994,7 @@ export default class Table extends HTMLElement {
 				<option value="25">25</option>
 				<option value="50">50</option>
 				<option value="100">100</option>
-				<option value="all">${window.Lang.use("all")}</option>
+				<option value="all">${x.Lang.use("all")}</option>
 			</select>
 		`;
 	};
@@ -1015,7 +1015,7 @@ export default class Table extends HTMLElement {
 				"
 
 				type="text"
-				placeholder="${window.Lang.use("type_to_search")}"
+				placeholder="${x.Lang.use("type_to_search")}"
 				name="search"
 
 				style="outline-offset: -1px;"
@@ -1037,7 +1037,7 @@ export default class Table extends HTMLElement {
 				color="white"
 			></x-svg>
 
-			<x-tooltip class="padding-1 text-size-0-6rem">${window.Lang.use("download_as_CSV")}</x-tooltip>
+			<x-tooltip class="padding-1 text-size-0-6rem">${x.Lang.use("download_as_CSV")}</x-tooltip>
 		`;
 	};
 
@@ -1048,7 +1048,7 @@ export default class Table extends HTMLElement {
 			HTML += `
 				<th class="width-1px padding-0">
 					<label class="display-flex justify-content-center align-items-center padding-2 cursor-pointer">
-						<input type="checkbox" aria-label="${window.Lang.use("select_all")}">
+						<input type="checkbox" aria-label="${x.Lang.use("select_all")}">
 					</label>
 				</th>
 			`;
@@ -1117,7 +1117,7 @@ export default class Table extends HTMLElement {
 
 		this.#footer_element.querySelector(".page_numbers").innerHTML = `
 			<span class="text-color-secondary text-size-0-7rem">${
-				window.Lang.use("page_of_total").x_format({
+				x.Lang.use("page_of_total").x_format({
 					"page": `<span class="text-color-primary text-size-0-8rem">${current_page}</span>`,
 					"total": `<span class="text-color-primary text-size-0-8rem">${page_count}</span>`
 				})
@@ -1125,11 +1125,11 @@ export default class Table extends HTMLElement {
 		`;
 
 		this.#footer_element.querySelector(".total_rows").innerHTML = `
-			<span class="text-color-secondary text-size-0-7rem">${window.Lang.use("total_rows")}:</span> ${this.#records.size}
+			<span class="text-color-secondary text-size-0-7rem">${x.Lang.use("total_rows")}:</span> ${this.#records.size}
 		`;
 
 		this.#footer_element.querySelector(".matched_rows").innerHTML = this.#search === null ? '' : `
-			<span class="text-color-secondary text-size-0-7rem">${window.Lang.use("matched_rows")}:</span> ${this.#view.length}
+			<span class="text-color-secondary text-size-0-7rem">${x.Lang.use("matched_rows")}:</span> ${this.#view.length}
 		`;
 
 		this.#set_page_target(this.#pagination_elements.first, 1);
@@ -1160,7 +1160,7 @@ export default class Table extends HTMLElement {
 	#create_checkbox_cell = (record) => {
 		const checkbox = document.createElement("input");
 		checkbox.type = "checkbox";
-		checkbox.setAttribute("aria-label", window.Lang.use("select_row"));
+		checkbox.setAttribute("aria-label", x.Lang.use("select_row"));
 
 		// The label takes the cell's padding, so the click area is larger than the checkbox
 		const label = document.createElement("label");
@@ -1213,7 +1213,7 @@ export default class Table extends HTMLElement {
 		const checked_count = this.#checked_row_ids.size;
 
 		this.#footer_element.querySelector(".checked_rows").innerHTML = checked_count === 0 ? '' : `
-			<span class="text-color-secondary text-size-0-7rem">${window.Lang.use("checked_rows")}:</span> ${checked_count}
+			<span class="text-color-secondary text-size-0-7rem">${x.Lang.use("checked_rows")}:</span> ${checked_count}
 		`;
 	};
 

@@ -140,7 +140,7 @@ export default class Menu {
 			return {
 				"page": menu["page"],
 				"href": window.x["configurations"]["pages"][menu["page"]]["endpoints"][0],
-				"label": window.Lang.use("name" in menu ? menu["name"] : menu["page"]),
+				"label": x.Lang.use("name" in menu ? menu["name"] : menu["page"]),
 				"icon": icon,
 				"sub_menu": sub_menu
 			};
@@ -161,7 +161,7 @@ export default class Menu {
 		return {
 			"page": null,
 			"href": "URL" in menu ? menu["URL"] : null,
-			"label": window.Lang.use(menu["name"]),
+			"label": x.Lang.use(menu["name"]),
 			"icon": icon,
 			"sub_menu": sub_menu
 		};

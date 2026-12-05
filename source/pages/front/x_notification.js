@@ -8,7 +8,7 @@ export default function main() {
 			<row class="surface-v1 padding-2 flex-row justify-content-space-between align-items-center">
 				<row class="flex-row gap-0-5 width-auto align-items-center justify-content-flex-start">
 					<x-link go="history:back" class="btn btn-primary"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
-					<p>${window.Lang.use("notification")}</p>
+					<p>${x.Lang.use("notification")}</p>
 				</row>
 
 				<row class="flex-row gap-0-5 width-auto align-items-center justify-content-flex-end">
@@ -49,7 +49,7 @@ export async function after() {
 		let notification = await window.x.Request.make({ payload: {for: "get_notification"} });
 
 		if ("data" in notification) notification = notification["data"];
-		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${Lang.use("no_notification")}</p>`;
+		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_notification")}</p>`;
 
 		let content_JSON = {};
 
@@ -61,7 +61,7 @@ export async function after() {
 
 			<column class="align-items-flex-start width-100 gap-0-5 text-size-0-8rem">
 				${
-					Lang.use(notification["event"]+"_in_app_m").x_format({
+					x.Lang.use(notification["event"]+"_in_app_m").x_format({
 						"recipient": notification["recipient"],
 						"sender": notification["sender"],
 						"content_TEXT": notification["content_TEXT"],

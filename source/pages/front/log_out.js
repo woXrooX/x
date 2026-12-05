@@ -5,7 +5,7 @@ export function before(){
 export default function main(){
 	return `
 		<container class="padding-5 gap-1 max-width-1200px">
-			<p class="text-size-0-8rem text-align-center">${window.Lang.use("if_log_out_wont_be_able_to")}</p>
+			<p class="text-size-0-8rem text-align-center">${x.Lang.use("if_log_out_wont_be_able_to")}</p>
 
 			<form
 				class="width-50 surface-v1 padding-5"
@@ -14,8 +14,8 @@ export default function main(){
 				form_func="on_log_out_callback"
 			>
 				<label>
-					<input  class="btn btn-primary" type='submit' name='log_out' value='${window.Lang.use("log_out")}'>
-					<p for='log_out'>${window.Lang.use("are_you_sure")}</p>
+					<input  class="btn btn-primary" type='submit' name='log_out' value='${x.Lang.use("log_out")}'>
+					<p for='log_out'>${x.Lang.use("are_you_sure")}</p>
 				</label>
 			</form>
 		</container>

@@ -63,7 +63,7 @@ if __name__ != "__main__":
 			if type not in ["success", "info", "warning", "important", "error", "urgent"]: type = "error"
 
 			######## Message
-			# Looks like no need for this check here since Front-End Lang.use covers bugs
+			# Looks like no need for this check here since Front-End x.Lang.use covers bugs
 			# Check If Keyword Is Valid
 			# if message not in langDict: message="invalid_keyword"
 

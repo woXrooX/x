@@ -139,7 +139,7 @@ export default class Post {
 		for (const instruction of this.#instructions) {
 			if (instruction["types"].includes("any") || instruction["types"].includes(this.#response["type"])) {
 				if (instruction["source"] === "data") this.#source = this.#response["data"] || '';
-				else if (instruction["source"] === "message") this.#source = window.Lang.use(this.#response["message"]);
+				else if (instruction["source"] === "message") this.#source = x.Lang.use(this.#response["message"]);
 				else this.#source = instruction["source"];
 
 				this.#action = instruction["action"];
