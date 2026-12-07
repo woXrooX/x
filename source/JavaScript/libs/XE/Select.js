@@ -117,9 +117,9 @@ export default class Select extends HTMLElement {
 		`;
 
 		Select.#chip_template.innerHTML = `
-			<span class="chip display-flex flex-row align-items-center gap-0-3 max-width-100 padding-1 radius-default bg-6">
+			<span class="chip display-flex flex-row align-items-center gap-0-3 max-width-100 padding-x-1 radius-default bg-6">
 				<span class="chip_content white-space-nowrap overflow-hidden text-overflow-ellipsis"></span>
-				<x-svg class="chip_remove radius-default padding-1 on-hover-bg-7" name="x"></x-svg>
+				<x-svg class="chip_remove radius-default padding-0-5 on-hover-bg-7" name="x"></x-svg>
 			</span>
 		`;
 
@@ -149,6 +149,16 @@ export default class Select extends HTMLElement {
 						min-width: anchor-size(width);
 					}
 				}
+
+				/*
+					A chip is at least as tall as the trigger's content box: .input-v1's 2em, less the trigger's padding-y-1 above and below.
+					So one row of chips is as tall as any other input, at any font size.
+					A taller "formatted_value" grows its chip and the control, instead of spilling out where the trigger would cut it off.
+				*/
+				x-select > .trigger > .chips > .chip { min-height: calc(2em - var(--padding, 0.25rem) * 2); }
+
+				/* The x's padding only paints its hover square: in the layout it's as tall as its icon, so it never makes a chip grow */
+				x-select > .trigger > .chips > .chip > .chip_remove { margin-block: calc(var(--padding, 0.25rem) * -0.5); }
 
 				x-select > .trigger > .chevron { transition: rotate var(--transition-velocity, 200ms) ease-in-out; }
 
