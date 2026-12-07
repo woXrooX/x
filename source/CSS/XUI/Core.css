@@ -1388,11 +1388,18 @@
 
 		/* Brand color tints */
 		.bg-1{background-color: var(--color-brand-tint-1);}
-		.bg-1-5{background-color: var(--color-brand-tint-1-5);}
+
+		.bg-1-5 { background-color: var(--color-brand-tint-1-5); }
+		.bg-1-5-important { background-color: var(--color-brand-tint-1-5) !important; }
 
 		.bg-2{background-color: var(--color-brand-tint-2);}
-		.bg-3{background-color: var(--color-brand-tint-3);}
-		.bg-4{background-color: var(--color-brand-tint-4);}
+
+		.bg-3 { background-color: var(--color-brand-tint-3); }
+		.bg-3-important { background-color: var(--color-brand-tint-3) !important; }
+
+		.bg-4 { background-color: var(--color-brand-tint-4); }
+		.bg-4-important { background-color: var(--color-brand-tint-4) !important; }
+
 		.bg-5{background-color: var(--color-brand-tint-5);}
 		.bg-6{background-color: var(--color-brand-tint-6);}
 		.bg-7{background-color: var(--color-brand-tint-7);}
@@ -2817,6 +2824,7 @@
 
 	@layer box_shadow{
 		.box-shadow-none{box-shadow: none;}
+		.box-shadow-none-important { box-shadow: none !important; }
 
 		.box-shadow-v0{ box-shadow: var(--shadow); }
 
