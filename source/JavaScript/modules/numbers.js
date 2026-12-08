@@ -25,6 +25,7 @@ export function format_number({
 	currency = "USD",
 	currency_display = "symbol",
 	currency_sign = "standard",
+	sign_display = "auto",
 
 	// scientific, engineering, compact
 	notation = "standard",
@@ -45,6 +46,7 @@ export function format_number({
 		"currency": currency,
 		"currencyDisplay": currency_display,
 		"currencySign": currency_sign,
+		"signDisplay": sign_display,
 
 
 		"useGrouping": use_grouping,
