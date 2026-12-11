@@ -66,6 +66,7 @@
 				align-items: center;
 				gap: calc(var(--gap) / 4);
 
+				width: auto;
 				min-height: 2em;
 				padding-inline: 0.6em;
 				border-radius: var(--radius);
