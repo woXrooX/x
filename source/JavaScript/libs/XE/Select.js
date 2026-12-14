@@ -38,6 +38,8 @@
 		disabled: can't be changed and isn't submitted (a disabled <fieldset> around it does the same)
 
 	When more options are selected than "max" allows, the first ones in option order are kept.
+	With "max" 1 it works like a native select: a pick replaces the selection and closes the dropdown.
+	A disabled option that's selected can't be replaced either, as it can't be removed.
 	The search looks at the text shown, ignoring case and accents.
 
 	Methods:
@@ -52,7 +54,7 @@
 	Keyboard, in the search: the arrows move (past disabled options), Enter picks, Escape closes
 
 	Lang keys:
-		select, type_to_search, no_data, no_matches, select_an_option
+		please_select, type_to_search, no_data, no_matches
 
 	Styling:
 		Built from Core.css classes, so it follows the form styles: the control is an .input-v1, the search a text input,
@@ -544,17 +546,38 @@ export default class Select extends HTMLElement {
 
 		const is_selected = this.#selected_keys.has(record.key);
 
-		// At the limit nothing can be added
-		if (is_selected === false && this.#selected_keys.size >= this.#max) return;
+		// When full nothing can be added
+		if (is_selected === false && this.#is_full()) return;
+
+		// With "max" 1 it works like a native select: a pick replaces the selection and closes the dropdown
+		const is_single_pick = is_selected === false && this.#max === 1;
+
+		if (is_single_pick) this.#selected_keys.clear();
 
 		if (is_selected) this.#selected_keys.delete(record.key);
 		else this.#selected_keys.add(record.key);
 
 		this.#render();
 
+		// Before the events, so their listeners find the dropdown closed, as after a pick in a native select
+		if (is_single_pick) this.#close();
+
 		// As a native control's: "input" is composed, "change" isn't
 		this.dispatchEvent(new Event("input", {bubbles: true, composed: true}));
 		this.dispatchEvent(new Event("change", {bubbles: true}));
+	}
+
+	/*
+		Nothing more can be picked: the limit is reached.
+		With "max" 1 a pick replaces the selection instead, so it's full only while the selected option is disabled, which can't be removed.
+	*/
+	#is_full() {
+		if (this.#max !== 1) return this.#selected_keys.size >= this.#max;
+
+		for (const record of this.#records)
+			if (record.is_disabled && this.#selected_keys.has(record.key)) return true;
+
+		return false;
 	}
 
 
@@ -585,8 +608,8 @@ export default class Select extends HTMLElement {
 		const term = Select.#fold(this.#search_element.value.trim().normalize("NFC"));
 		const active_index = this.#view.indexOf(this.#active_record);
 
-		// At the limit, the options left are shown dimmed and can't be picked
-		const is_full = this.#selected_keys.size >= this.#max;
+		// When full, the options left are shown dimmed and can't be picked
+		const is_full = this.#is_full();
 
 		this.#clear_highlights();
 		this.#view = [];
@@ -873,8 +896,8 @@ export default class Select extends HTMLElement {
 
 					this.#toggle(this.#active_record);
 
-					// Selected, so typing the next search replaces this one
-					this.#search_element.select();
+					// Selected, so typing the next search replaces this one. Not after a pick that closed the dropdown ("max" 1).
+					if (this.#is_open()) this.#search_element.select();
 					break;
 			}
 		});
