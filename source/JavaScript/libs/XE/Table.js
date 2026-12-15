@@ -239,13 +239,24 @@ export default class Table extends HTMLElement {
 
 	#JSON = false;
 
-	// Column "key" -> index in "columns", set together with the JSON
-	#column_index_by_key = null;
+	/*
+		The table's own columns, in display order: {key, title, sortable, th, sort_icon}.
+		The only place that knows the column order; everything else finds a column by its "key".
+		Built from the given columns, so outside code can't change them by mutating what it passed.
+	*/
+	#columns = [];
+
+	// Column "key" -> column
+	#column_by_key = new Map();
+
+	// Data <th> -> column, for the delegated sort click listener. The select-all <th> isn't in it.
+	#column_by_head_cell = new WeakMap();
 
 	/*
 		Master data: normalized id -> {normalized_id, id, classes, data, tr, cells, checkbox, order}. Map keeps insertion order.
-		Rows come and go keyed by column "key"; inside, "data" holds the cells by position, in "columns" order.
-		"cells" are the data <td>s, in the same order. The <tr> can hold more, like the checkbox cell.
+		"data" holds the cells and "cells" their <td>s, both Maps keyed by column "key".
+		The Maps' own order means nothing; walk "#columns" for the display order.
+		The <tr> holds the <td>s in "#columns" order, and can hold more, like the checkbox cell.
 	*/
 	#records = new Map();
 	#next_order = 0;
@@ -253,10 +264,10 @@ export default class Table extends HTMLElement {
 	// Records matching the search, in display order (sort, then insertion order)
 	#view = [];
 
-	// {value, column_index, column_value} or null
+	// {value, column_key, column_value} or null
 	#search = null;
 
-	// {column_index, direction} or null
+	// {column_key, direction} or null
 	#sort = null;
 
 	#is_checkable = false;
@@ -281,9 +292,6 @@ export default class Table extends HTMLElement {
 	#tbody_element = null;
 	#footer_element = null;
 	#pagination_elements = null;
-
-	// Data <th>s, aligned with "columns". The select-all <th> is kept apart.
-	#head_cells = null;
 	#check_all_element = null;
 
 
@@ -357,14 +365,13 @@ export default class Table extends HTMLElement {
 			The <tr>, the checkbox cell and the other cells stay, so they keep outside references and focus.
 		*/
 		for (const key of Object.keys(row["data"] ?? {})) {
-			const index = this.#column_index_by_key.get(key);
 			const cell = {...row["data"][key]};
 			const td = Table.#create_cell(cell);
 
-			record.cells[index].replaceWith(td);
+			record.cells.get(key).replaceWith(td);
 
-			record.data[index] = cell;
-			record.cells[index] = td;
+			record.data.set(key, cell);
+			record.cells.set(key, td);
 		}
 
 		this.#refresh();
@@ -456,6 +463,14 @@ export default class Table extends HTMLElement {
 		this.#page_size = Table.#parse_page_size(this.#JSON["page_size"]);
 		this.#is_checkable = this.#JSON["checkable"]?.["enabled"] === true;
 
+		// Columns first: every row is built from them
+		for (const definition of this.#JSON["columns"]) {
+			const column = this.#create_column(definition);
+
+			this.#columns.push(column);
+			this.#column_by_key.set(column.key, column);
+		}
+
 		// Which rows start checked: "all", the listed ids, or none. Validated in #accept_JSON.
 		const default_checked = this.#is_checkable ? this.#JSON["checkable"]["checked"] : undefined;
 		const default_checked_row_ids = Array.isArray(default_checked) ? new Set(default_checked.map((id) => Table.#normalize_id(id))) : null;
@@ -502,20 +517,18 @@ export default class Table extends HTMLElement {
 		if (!Array.isArray(value["columns"]) || value["columns"].length === 0)
 			throw new TypeError(`Table: "columns" must be a non-empty array.`);
 
-		const column_index_by_key = new Map();
+		const column_keys = new Set();
 
-		for (let index = 0; index < value["columns"].length; index++) {
-			const column = value["columns"][index];
-
+		for (const column of value["columns"]) {
 			if (column === null || typeof(column) !== "object" || !("title" in column))
 				throw new TypeError(`Table: every column must be an object with a "title".`);
 
 			if (typeof(column["key"]) !== "string" || column["key"] === '')
 				throw new TypeError("Table: every column needs a \"key\", a non-empty string.");
 
-			if (column_index_by_key.has(column["key"])) throw new TypeError(`Table: duplicate column key "${column["key"]}".`);
+			if (column_keys.has(column["key"])) throw new TypeError(`Table: duplicate column key "${column["key"]}".`);
 
-			column_index_by_key.set(column["key"], index);
+			column_keys.add(column["key"]);
 		}
 
 		if ("rows" in value && !Array.isArray(value["rows"])) throw new TypeError(`Table: "rows" must be an array.`);
@@ -526,7 +539,6 @@ export default class Table extends HTMLElement {
 		if ("id" in value) this.id = Table.#normalize_id(value["id"]);
 
 		this.#JSON = value;
-		this.#column_index_by_key = column_index_by_key;
 	};
 
 	// Strict, even when disabled, so a mistake shows up whichever way the switch is set
@@ -561,6 +573,40 @@ export default class Table extends HTMLElement {
 	};
 
 
+	//// Columns
+
+	/*
+		Built once per column and kept for its whole life, like a row's <tr>.
+		The title is parsed in its own element, so even broken HTML in it can't swallow the sort icon.
+		The icon goes in as HTML, like before, so the <x-svg> sets itself up and draws only once the table is in the DOM.
+	*/
+	#create_column = (definition) => {
+		const key = definition["key"];
+		const title = definition["title"];
+		const sortable = definition["sortable"] !== false;
+
+		const row = document.createElement("row");
+		row.className = `${sortable ? "cursor-pointer " : ''}gap-0-5 flex-row align-items-center justify-content-flex-start`;
+		row.innerHTML = title;
+
+		let sort_icon = null;
+
+		if (sortable) {
+			row.insertAdjacentHTML("beforeend", "<x-svg name=\"sort_ASC\" toggle=\"sort_DESC\"></x-svg>");
+			sort_icon = row.lastElementChild;
+		}
+
+		const th = document.createElement("th");
+		th.append(row);
+
+		const column = {key, title, sortable, th, sort_icon};
+
+		this.#column_by_head_cell.set(th, column);
+
+		return column;
+	};
+
+
 	//// Records
 
 	#create_record = (row) => {
@@ -572,24 +618,29 @@ export default class Table extends HTMLElement {
 
 		const classes = row["classes"] ?? '';
 
-		/*
-			In "columns" order from here on.
-			Shallow copies, so outside code can't change stored cells by mutating what it passed.
-		*/
-		const data = this.#JSON["columns"].map((column) => ({...row["data"][column["key"]]}));
-		const cells = data.map((cell) => Table.#create_cell(cell));
-
 		// Built once and reused for the row's whole life
 		const tr = document.createElement("tr");
 		tr.id = `row_${normalized_id}`;
 		tr.className = classes;
 
-		const record = {normalized_id, id: row["id"], classes, data, tr, cells, checkbox: null, order: this.#next_order++};
+		const record = {normalized_id, id: row["id"], classes, data: new Map(), tr, cells: new Map(), checkbox: null, order: this.#next_order++};
 
 		// The checkbox cell goes first, outside "cells"
 		if (this.#is_checkable) tr.append(this.#create_checkbox_cell(record));
 
-		tr.append(...cells);
+		/*
+			Then the data cells, in "#columns" order.
+			Shallow copies, so outside code can't change stored cells by mutating what it passed.
+		*/
+		for (const column of this.#columns) {
+			const cell = {...row["data"][column.key]};
+			const td = Table.#create_cell(cell);
+
+			record.data.set(column.key, cell);
+			record.cells.set(column.key, td);
+
+			tr.append(td);
+		}
 
 		// "checked" is only the initial state, like the HTML checked attribute
 		if (this.#is_checkable && row["checked"] === true) this.#set_record_checked(record, true);
@@ -620,7 +671,7 @@ export default class Table extends HTMLElement {
 			throw new TypeError("Table: row \"data\" must be an object of cells keyed by column \"key\".");
 
 		for (const key of Object.keys(data)) {
-			if (!this.#column_index_by_key.has(key))
+			if (!this.#column_by_key.has(key))
 				throw new TypeError(`Table: unknown column key "${key}" in row "data".`);
 
 			Table.#validate_cell(key, data[key]);
@@ -628,22 +679,22 @@ export default class Table extends HTMLElement {
 
 		if (is_update) return;
 
-		for (const column of this.#JSON["columns"])
-			if (!Object.hasOwn(data, column["key"]))
-				throw new TypeError(`Table: row "data" is missing the cell for column "${column["key"]}".`);
+		for (const column of this.#columns)
+			if (!Object.hasOwn(data, column.key))
+				throw new TypeError(`Table: row "data" is missing the cell for column "${column.key}".`);
 	};
 
 	/*
-		The public shape of a row, as get_row() and get_checked_rows() return it: cells keyed by column "key".
+		The public shape of a row, as get_row() and get_checked_rows() return it: cells keyed by column "key", in "#columns" order.
 		Shallow copies, so outside code can't change stored cells by mutating what it got.
+		Object.fromEntries defines each key as an own property, so even "__proto__" stays a key instead of replacing the prototype.
 	*/
 	#export_row = (record) => {
-		const data = {};
-		const columns = this.#JSON["columns"];
+		const entries = [];
 
-		for (let index = 0; index < columns.length; index++) data[columns[index]["key"]] = {...record.data[index]};
+		for (const column of this.#columns) entries.push([column.key, {...record.data.get(column.key)}]);
 
-		return {id: record.id, classes: record.classes, data};
+		return {id: record.id, classes: record.classes, data: Object.fromEntries(entries)};
 	};
 
 
@@ -661,9 +712,9 @@ export default class Table extends HTMLElement {
 	// Sorts by raw values; insertion order is the tie-breaker, so the order is always deterministic
 	#compare_records = (a, b) => {
 		if (this.#sort !== null) {
-			const column_index = this.#sort.column_index;
-			const a_value = this.#sort_value(a, column_index);
-			const b_value = this.#sort_value(b, column_index);
+			const column_key = this.#sort.column_key;
+			const a_value = this.#sort_value(a, column_key);
+			const b_value = this.#sort_value(b, column_key);
 			const a_is_empty = Table.#is_empty_value(a_value);
 			const b_is_empty = Table.#is_empty_value(b_value);
 
@@ -686,12 +737,12 @@ export default class Table extends HTMLElement {
 		The cell's "value" when it has one (null included: it means empty), otherwise its displayed text.
 		The text is read live from the DOM, so a cell edited in place sorts by what it shows now.
 	*/
-	#sort_value = (record, column_index) => {
-		const value = record.data[column_index]["value"];
+	#sort_value = (record, column_key) => {
+		const value = record.data.get(column_key)["value"];
 
 		if (value !== undefined) return value;
 
-		return Table.#cell_text(record.cells[column_index]);
+		return Table.#cell_text(record.cells.get(column_key));
 	};
 
 	#parse_search = (input_value) => {
@@ -699,7 +750,7 @@ export default class Table extends HTMLElement {
 
 		if (value === '') return null;
 
-		const search = {value, column_index: null, column_value: ''};
+		const search = {value, column_key: null, column_value: ''};
 
 		// "title:value" searches inside the first column whose title contains "title"
 		const title_and_value = value.match(/^(.*?):(.*)$/);
@@ -710,19 +761,12 @@ export default class Table extends HTMLElement {
 
 		if (title === '') return search;
 
-		const columns = this.#JSON["columns"];
-		let column_index = -1;
-
-		for (let index = 0; index < columns.length; index++)
-			if (String(columns[index]["title"]).toLowerCase().includes(title)) {
-				column_index = index;
+		for (const column of this.#columns)
+			if (String(column.title).toLowerCase().includes(title)) {
+				search.column_key = column.key;
+				search.column_value = title_and_value[2].trim();
 				break;
 			}
-
-		if (column_index === -1) return search;
-
-		search.column_index = column_index;
-		search.column_value = title_and_value[2].trim();
 
 		return search;
 	};
@@ -730,23 +774,23 @@ export default class Table extends HTMLElement {
 	#matches_search = (record) => {
 		if (this.#search === null) return true;
 
-		const column_index = this.#search.column_index;
+		const column_key = this.#search.column_key;
 
-		if (column_index !== null && this.#cell_matches(record, column_index, this.#search.column_value)) return true;
+		if (column_key !== null && this.#cell_matches(record, column_key, this.#search.column_value)) return true;
 
-		for (let index = 0; index < record.data.length; index++)
-			if (this.#cell_matches(record, index, this.#search.value)) return true;
+		for (const column of this.#columns)
+			if (this.#cell_matches(record, column.key, this.#search.value)) return true;
 
 		return false;
 	};
 
 	// A cell matches when the term is in its raw value (if any) or in what it displays, read live from the DOM
-	#cell_matches = (record, column_index, term) => {
-		const value = record.data[column_index]["value"];
+	#cell_matches = (record, column_key, term) => {
+		const value = record.data.get(column_key)["value"];
 
 		if (value !== undefined && Table.#raw_text(value).toLowerCase().includes(term)) return true;
 
-		return Table.#cell_text(record.cells[column_index]).toLowerCase().includes(term);
+		return Table.#cell_text(record.cells.get(column_key)).toLowerCase().includes(term);
 	};
 
 
@@ -835,7 +879,7 @@ export default class Table extends HTMLElement {
 
 	#init_body_helpers = () => {
 		// The checkbox cell is layout, not data, so it only counts here
-		const column_count = this.#JSON["columns"].length + (this.#is_checkable ? 1 : 0);
+		const column_count = this.#columns.length + (this.#is_checkable ? 1 : 0);
 
 		this.#empty_state_element = document.createElement("tr");
 		this.#empty_state_element.innerHTML = `<td colspan="${column_count}"></td>`;
@@ -879,11 +923,11 @@ export default class Table extends HTMLElement {
 
 		if (this.#search === null) return;
 
-		const column_index = this.#search.column_index;
+		const column_key = this.#search.column_key;
 		const full_regex = new RegExp(Table.#escape_regex(this.#search.value), "gi");
 		let column_regex = null;
 
-		if (column_index !== null && this.#search.column_value !== '')
+		if (column_key !== null && this.#search.column_value !== '')
 			column_regex = new RegExp(Table.#escape_regex(this.#search.column_value), "gi");
 
 		const highlight = new Highlight();
@@ -892,9 +936,9 @@ export default class Table extends HTMLElement {
 		for (let index = start; index < start + this.#drawn_count; index++) {
 			const cells = this.#view[index].cells;
 
-			for (const cell of cells) Table.#add_highlight_ranges(highlight, cell, full_regex);
+			for (const cell of cells.values()) Table.#add_highlight_ranges(highlight, cell, full_regex);
 
-			if (column_regex !== null) Table.#add_highlight_ranges(highlight, cells[column_index], column_regex);
+			if (column_regex !== null) Table.#add_highlight_ranges(highlight, cells.get(column_key), column_regex);
 		}
 
 		if (highlight.size > 0) CSS.highlights.set(this.#highlight_name, highlight);
@@ -926,7 +970,7 @@ export default class Table extends HTMLElement {
 				<main class="table-container table-thead-sticky scrollbar-x width-100 min-height-0">
 					<table>
 						<caption class="empty-display-none">${this.#JSON["caption"] ?? ''}</caption>
-						<thead><tr>${this.#build_head_HTML()}</tr></thead>
+						<thead><tr>${this.#build_check_all_HTML()}</tr></thead>
 						<tbody></tbody>
 						<tfoot><tr>${this.#build_foot_HTML()}</tr></tfoot>
 					</table>
@@ -949,9 +993,13 @@ export default class Table extends HTMLElement {
 		this.#main_element = this.querySelector(":scope > container > main");
 		this.#tbody_element = this.#main_element.querySelector(":scope > table > tbody");
 		this.#footer_element = this.querySelector(":scope > container > footer");
-		this.#head_cells = Array.from(this.#main_element.querySelector(":scope > table > thead > tr").children);
 
-		if (this.#is_checkable) this.#check_all_element = this.#head_cells.shift().querySelector("input");
+		const head_row = this.#main_element.querySelector(":scope > table > thead > tr");
+
+		if (this.#is_checkable) this.#check_all_element = head_row.querySelector(":scope > th > label > input");
+
+		// The data <th>s are built with their columns; they go after the select-all <th>
+		for (const column of this.#columns) head_row.append(column.th);
 
 		if (this.#footer_element === null) return;
 
@@ -1041,32 +1089,17 @@ export default class Table extends HTMLElement {
 		`;
 	};
 
-	#build_head_HTML = () => {
-		let HTML = '';
+	// Only the select-all <th>; each data <th> is built with its column, in #create_column
+	#build_check_all_HTML = () => {
+		if (this.#is_checkable === false) return '';
 
-		if (this.#is_checkable)
-			HTML += `
-				<th class="width-1px padding-0">
-					<label class="display-flex justify-content-center align-items-center padding-2 cursor-pointer">
-						<input type="checkbox" aria-label="${x.Lang.use("select_all")}">
-					</label>
-				</th>
-			`;
-
-		for (const column of this.#JSON["columns"]) {
-			const is_sortable = column["sortable"] !== false;
-
-			HTML += `
-				<th>
-					<row class="${is_sortable ? "cursor-pointer " : ''}gap-0-5 flex-row align-items-center justify-content-flex-start">
-						${column["title"]}
-						${is_sortable ? '<x-svg name="sort_ASC" toggle="sort_DESC"></x-svg>' : ''}
-					</row>
-				</th>
-			`;
-		}
-
-		return HTML;
+		return `
+			<th class="width-1px padding-0">
+				<label class="display-flex justify-content-center align-items-center padding-2 cursor-pointer">
+					<input type="checkbox" aria-label="${x.Lang.use("select_all")}">
+				</label>
+			</th>
+		`;
 	};
 
 	#build_foot_HTML = () => {
@@ -1260,14 +1293,14 @@ export default class Table extends HTMLElement {
 		element.onclick = () => {
 			const CSV_head = [];
 
-			for (const column of this.#JSON["columns"]) CSV_head.push(String(column["title"]));
+			for (const column of this.#columns) CSV_head.push(String(column.title));
 
 			const CSV_data = [CSV_head];
 
 			for (const record of this.#view) {
 				const CSV_row = [];
 
-				for (const cell of record.cells) CSV_row.push(Table.#cell_text(cell));
+				for (const column of this.#columns) CSV_row.push(Table.#cell_text(record.cells.get(column.key)));
 
 				CSV_data.push(CSV_row);
 			}
@@ -1277,22 +1310,21 @@ export default class Table extends HTMLElement {
 	};
 
 	#listen_to_sort_clicks = () => {
-		for (let column_index = 0; column_index < this.#head_cells.length; column_index++) {
-			const x_svg_element = this.#head_cells[column_index].querySelector("x-svg");
+		// Delegated: one listener covers every column's <th>
+		this.#main_element.querySelector(":scope > table > thead").onclick = (event) => {
+			const column = this.#column_by_head_cell.get(event.target.closest("th"));
 
-			// Non-sortable column
-			if (x_svg_element === null) continue;
+			// Not a data <th>, like the select-all one, or a column that can't be sorted
+			if (column === undefined || column.sortable === false) return;
 
-			this.#head_cells[column_index].onclick = () => {
-				// toggled === true means this column is currently sorted ASC
-				const direction = x_svg_element.is_toggled() === true ? Table.#sort_directions.DESC : Table.#sort_directions.ASC;
+			// toggled === true means this column is currently sorted ASC
+			const direction = column.sort_icon.is_toggled() === true ? Table.#sort_directions.DESC : Table.#sort_directions.ASC;
 
-				this.#sort = {column_index, direction};
-				x_svg_element.force_toggle();
+			this.#sort = {column_key: column.key, direction};
+			column.sort_icon.force_toggle();
 
-				this.#refresh();
-			};
-		}
+			this.#refresh();
+		};
 	};
 
 	#listen_to_pagination_clicks = () => {
