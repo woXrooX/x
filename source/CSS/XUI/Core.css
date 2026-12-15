@@ -1158,7 +1158,7 @@
 
 					background: var(--color-brand-tint-2);
 					border-bottom: 1px solid var(--color-brand-tint-4);
-					padding: calc(var(--padding) * 2);
+					padding: var(--padding);
 				}
 
 				& thead {
@@ -1172,7 +1172,7 @@
 
 						background: var(--color-brand-tint-3);
 						border-bottom: 1px solid var(--color-brand-tint-5);
-						padding: calc(var(--padding) * 2);
+						padding: var(--padding);
 					}
 				}
 
@@ -1204,7 +1204,7 @@
 
 							background: var(--color-brand-tint-1);
 							border-bottom: 1px solid var(--color-brand-tint-4);
-							padding: calc(var(--padding) * 2);
+							padding: var(--padding);
 						}
 					}
 				}
@@ -1219,7 +1219,7 @@
 						background: var(--color-brand-tint-3);
 						border-top: 1px solid var(--color-brand-tint-5);
 						border-bottom: 0;
-						padding: calc(var(--padding) * 2);
+						padding: var(--padding);
 					}
 				}
 
