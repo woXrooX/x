@@ -1,102 +1,164 @@
 /*
-	window.x.Table.build(JSON, classes);
+	<x-table>: a table built from JSON, with search, sort, pages, CSV and checkboxes.
 
-	Returns an <x-table> that is ready right away: the JSON is validated, rows included, and the methods work before it's in the DOM.
-	It draws itself when appended to the DOM, with every change made until then.
-	Inline form: <x-table>{JSON}</x-table>. Its JSON is its content, so its methods throw until it's appended to the DOM.
+	It's ready right away: the JSON is validated, rows included, and every method works before the table is in the DOM.
+	It draws itself once appended to the DOM, with every change made until then.
 
-	classes: space-separated string (optional)
+	Unknown keys are ignored at every level; only the keys shown here are read.
+	Switches ("searchable", "downloadable", "checkable" "enabled", a column's "sortable") are on only when true; any other value means off.
 
-	JSON: {
-		"id": string/number (optional, becomes the element's id: x-table#users tr#row_123),
 
-		"caption": HTML string (optional),
+	//// Build
 
-		"page_size": number/"all" (optional, adds the page size picker and the footer, invalid numbers become 10),
+	// x.Table.build(JSON, classes): "classes" is optional, space-separated, and goes on the <x-table>
+	const table = x.Table.build({
+		// Optional. Becomes the element's id, so outside code can reach its rows: x-table#users tr#row_12
+		"id": "users",
 
-		"searchable": boolean (optional, on only when true; "title:value" searches inside one column),
+		// Optional, HTML
+		"caption": "Users",
 
-		"downloadable": boolean (optional, on only when true; CSV of the matched rows, all pages),
+		// Optional. Adds the page size picker and the footer: a number or "all"; an invalid number becomes 10
+		"page_size": 10,
 
+		// Optional switch. Typing "title:value" searches inside one column, e.g. "price:125"
+		"searchable": true,
+
+		// Optional switch. Downloads the matched rows as CSV, all pages
+		"downloadable": true,
+
+		// Optional. Adds a checkbox column
 		"checkable": {
-			"enabled": boolean (on only when true),
-			"checked": "all"/[id, ...] (optional, which rows start checked, default none; unknown ids are ignored)
-		} (optional, adds a checkbox column; "checked" is validated even when disabled),
+			// Switch
+			"enabled": true,
 
+			// Optional. Which rows start checked: "all" or [id, ...]; unknown ids are ignored.
+			// Only for the rows the table starts with; rows added later use their own "checked".
+			// Validated even while "enabled" is off, so a mistake shows up either way.
+			"checked": [12, 15]
+		},
+
+		// At least one. A column holds what it does; "head" and "foot" hold what their cells show
 		"columns": [
 			{
-				"key": string (unique, names the column's cell in each row's "data"),
+				// Unique; names this column's cell in each row's "data"
+				"key": "price",
 
-				"sortable": boolean (optional, on only when true),
+				// Optional switch
+				"sortable": true,
 
-				"head": {
-					"title": HTML string/number
-				},
+				// The title: HTML or a number
+				"head": {"title": x.Lang.use("price")},
 
-				"foot": {
-					"content": HTML string/number
-				} (optional; the table shows a foot row while any column has one, and the others get an empty cell)
+				// Optional, HTML or a number. The foot row shows while any column has a foot; the others get an empty cell
+				"foot": {"content": "<b>250 000</b>"}
 			}
-		] (a column holds what it does; "head" and "foot" hold what their cells show),
+		],
 
+		// Optional
 		"rows": [
 			{
-				"id": string/number (unique, compared as strings: 1 and "1" are the same row),
+				// Unique, compared as strings: 12 and "12" are the same row
+				"id": 12,
 
-				"classes": string (optional, on the <tr>),
+				// Optional, on the <tr>
+				"classes": "new",
 
-				"checked": boolean (optional, initial state, wins over the "checkable" default),
+				// Optional, true or false: this row's starting state, which wins over "checkable" "checked"
+				"checked": true,
 
+				// One cell per column, by column "key", in any order
 				"data": {
-					"<column key>": {
-						"value": string/number/boolean/array/null (used to sort and search, null is empty and sorts last),
-						"formatted_value": HTML string/number (optional, wins for display),
-						"classes": string (optional, on the <td>)
+					// A cell needs "value", "formatted_value" or both
+					"price": {
+						// Sorted and searched: a string, number, boolean, array or null; null is empty and sorts last
+						"value": 125000,
+
+						// Optional, HTML or a number: shown instead of "value"
+						"formatted_value": "<b>125 000</b>",
+
+						// Optional, on the <td>
+						"classes": "sale"
 					}
-				} (one cell per column, in any order; each needs "value", "formatted_value" or both)
+				}
 			}
 		]
-	}
+	}, "striped");
 
-	Unknown keys are ignored at every level; only the keys documented here are read.
+	// The inline form: the JSON is its content, so its methods throw until it's appended to the DOM
+	<x-table>{"columns": [...], "rows": [...]}</x-table>
 
-	Switches ("searchable", "downloadable", "checkable" "enabled", a column's "sortable") are on only when true; any other value means off, with no error.
 
-	The "checkable" default only applies to the rows the table starts with; rows added later use their own "checked".
+	//// Rows
 
-	Methods:
-		add_row(row)
+	// Needs a cell for every column. Throws on a duplicate id or a bad cell.
+	table.add_row({
+		"id": 16,
+		"data": {
+			"price": {"value": 99000}
+		}
+	});
 
-		update_row(row) -> boolean (false when there's no such row)
-			Merges: "classes" and each cell in "data" replace the current ones, anything left out stays as it was.
-			"data" can hold any of the columns, or be left out. The checked state is kept.
+	// Merges: "classes" and each given cell replace the current ones; the rest, and the checked state, stay as they were.
+	// "data" can hold any of the columns, or be left out. Returns false when there's no such row.
+	table.update_row({
+		"id": 12,
+		"data": {
+			"price": {"value": 130000}
+		}
+	});
 
-		remove_row(id) -> boolean (false when there's no such row)
+	// Returns false when there's no such row
+	table.remove_row(12);
 
-		get_row(id) -> {"id", "classes", "data"} copy, or null
+	// A copy, {"id", "classes", "data"}, or null when there's no such row
+	table.get_row(12);
 
-		add_column(column)
-			A column as in "columns", plus two keys read only here:
-			"data": {"<row id>": cell, ...} (optional, cells as in a row's "data", for the rows already there; rows left out get an empty cell, unknown ids are ignored)
-			"insert_before": "<column key>" (optional, the column it goes in front of; at the end when left out or unknown)
-			Throws on a duplicate key or a bad cell, before anything changes. A "title:value" search is matched again, since the new title may fit it.
 
-		remove_column(key) -> boolean (false when there's no such column)
-			Throws on the last column: a table needs at least one.
-			The column's cell leaves every row. A sort by it is cleared; a "title:value" search is matched again.
+	//// Columns
 
-	Methods when "checkable" is enabled:
-		get_checked_rows() -> [{"id", "classes", "data"}, ...] (insertion order, includes rows the search hides)
-		set_checked(id, boolean) -> boolean (false when there's no such row)
-		uncheck_all()
+	// Throws on a duplicate key or a bad cell, before anything changes. A "title:value" search is matched again, since the new title may fit it.
+	table.add_column({
+		// As in "columns"
+		"key": "discount",
+		"sortable": true,
+		"head": {"title": x.Lang.use("discount")},
 
-	Events:
-		"check_change" on the <x-table>: event.detail.count is the number of checked rows (fires on every change, not at init)
+		// Optional, read only here. The column it goes in front of; at the end when left out or unknown
+		"insert_before": "right_actions",
 
-	Lang keys:
-		all, type_to_search, download_as_CSV, no_data, no_matches,
-		page_of_total, total_rows, matched_rows,
-		select_row, select_all, checked_rows
+		// Optional, read only here. Its cells for the rows already there, by row id, the way a row's "data" goes by column "key".
+		// Rows left out get an empty cell; unknown ids are ignored.
+		"data": {
+			"12": {"value": 10},
+			"15": {"value": 0}
+		}
+	});
+
+	// The column's cell leaves every row. A sort by it is cleared; a "title:value" search is matched again.
+	// Returns false when there's no such column, and throws on the last one: a table needs at least one.
+	table.remove_column("discount");
+
+
+	//// Checkboxes: these throw unless "checkable" is enabled
+
+	// [{"id", "classes", "data"}, ...] in insertion order, including rows the search hides
+	table.get_checked_rows();
+
+	// true or false. Returns false when there's no such row.
+	table.set_checked(12, true);
+
+	table.uncheck_all();
+
+	// Fires on every change, not at the start: event.detail.count is how many rows are checked
+	table.addEventListener("check_change", (event) => {});
+
+
+	//// Lang keys it uses
+
+	all, type_to_search, download_as_CSV, no_data, no_matches,
+	page_of_total, total_rows, matched_rows,
+	select_row, select_all, checked_rows
 */
 
 
@@ -468,16 +530,16 @@ export default class Table extends HTMLElement {
 		The column brings its cells for the rows already in the table, keyed by row id, the way a row brings its cells keyed by column.
 		Everything is checked before anything changes, so a mistake leaves the table as it was.
 	*/
-	add_column(definition) {
+	add_column(column) {
 		this.#assert_initialized();
 
-		Table.#validate_column(definition);
+		Table.#validate_column(column);
 
-		const key = definition["key"];
+		const key = column["key"];
 
 		if (this.#column_by_key.has(key)) throw new Error(`Table: duplicate column key "${key}".`);
 
-		const data = definition["data"] ?? {};
+		const data = column["data"] ?? {};
 
 		if (typeof(data) !== "object" || Array.isArray(data))
 			throw new TypeError(`Table: the "data" of column "${key}" must be an object of cells keyed by row id.`);
@@ -487,13 +549,14 @@ export default class Table extends HTMLElement {
 			if (Object.hasOwn(data, record.normalized_id)) Table.#validate_cell(key, data[record.normalized_id]);
 
 		// Left out or unknown: at the end
-		const before_column = this.#column_by_key.get(definition["insert_before"]);
+		const before_column = this.#column_by_key.get(column["insert_before"]);
 		const index = before_column === undefined ? this.#columns.length : this.#columns.indexOf(before_column);
 
-		const column = this.#create_column(definition);
+		// The table's own record for it, built from the definition part: "key", "sortable", "head" and "foot"
+		const new_column = this.#create_column(column);
 
-		this.#columns.splice(index, 0, column);
-		this.#column_by_key.set(key, column);
+		this.#columns.splice(index, 0, new_column);
+		this.#column_by_key.set(key, new_column);
 
 		/*
 			Every row gets its cell, in front of the "insert_before" column's cell, or last.
@@ -511,8 +574,8 @@ export default class Table extends HTMLElement {
 		}
 
 		// Not in the DOM before the first draw; after() and before() do nothing then, and the first draw places the <th>
-		if (before_column === undefined) this.#columns[index - 1].th.after(column.th);
-		else before_column.th.before(column.th);
+		if (before_column === undefined) this.#columns[index - 1].th.after(new_column.th);
+		else before_column.th.before(new_column.th);
 
 		// The search is matched again, as if just typed: the new title may be the first to fit its "title:"
 		if (this.#search !== null) this.#search = this.#parse_search(this.#search.value);
