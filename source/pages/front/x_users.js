@@ -94,60 +94,58 @@ export async function after() {
 		else if ("data" in users) users = users["data"];
 		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_data")}</p>`;
 
-		return window.x.Table.build(
-			{
-				"id": "users",
-				"page_size": "all",
-				"searchable": true,
-				"downloadable": true,
-				"columns": [
-					{
-						"key": "id",
-						"sortable": true,
-						"head": {
-							"title": "id"
-						}
-					},
-					{
-						"key": "eMail",
-						"sortable": true,
-						"head": {
-							"title": "eMail"
-						}
-					},
-					{
-						"key": "full_name",
-						"sortable": true,
-						"head": {
-							"title": "full_name"
-						}
-					},
-					{
-						"key": "roles",
-						"sortable": true,
-						"head": {
-							"title": "roles"
-						}
-					},
-					{
-						"key": "last_heartbeat_at",
-						"sortable": true,
-						"head": {
-							"title": "last_heartbeat_at"
-						}
-					},
-					{
-						"key": "flag_deleted_at",
-						"sortable": true,
-						"head": {
-							"title": "flag_deleted_at"
-						}
+		return window.x.Table.build({
+			"id": "users",
+			"classes": {"host": "width-100"},
+			"page_size": "all",
+			"searchable": true,
+			"downloadable": true,
+			"columns": [
+				{
+					"key": "id",
+					"sortable": true,
+					"head": {
+						"title": "id"
 					}
-				],
-				"rows": build_table_rows()
-			},
-			"width-100"
-		);
+				},
+				{
+					"key": "eMail",
+					"sortable": true,
+					"head": {
+						"title": "eMail"
+					}
+				},
+				{
+					"key": "full_name",
+					"sortable": true,
+					"head": {
+						"title": "full_name"
+					}
+				},
+				{
+					"key": "roles",
+					"sortable": true,
+					"head": {
+						"title": "roles"
+					}
+				},
+				{
+					"key": "last_heartbeat_at",
+					"sortable": true,
+					"head": {
+						"title": "last_heartbeat_at"
+					}
+				},
+				{
+					"key": "flag_deleted_at",
+					"sortable": true,
+					"head": {
+						"title": "flag_deleted_at"
+					}
+				}
+			],
+			"rows": build_table_rows()
+		});
 
 		function build_table_rows() {
 			const ROWS = [];

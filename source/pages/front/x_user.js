@@ -122,53 +122,51 @@ export async function after() {
 		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_data")}</p>`;
 
 
-		return window.x.Table.build(
-			{
-				"id": "user_log_in_records",
-				"page_size": 10,
-				"searchable": true,
-				"downloadable": true,
-				"columns": [
-					{
-						"key": "id",
-						"sortable": true,
-						"head": {
-							"title": "id"
-						}
-					},
-					{
-						"key": "metadata_created_at",
-						"sortable": true,
-						"head": {
-							"title": "metadata_created_at"
-						}
-					},
-					{
-						"key": "IP_address",
-						"sortable": true,
-						"head": {
-							"title": "IP_address"
-						}
-					},
-					{
-						"key": "user_agent",
-						"sortable": true,
-						"head": {
-							"title": "user_agent"
-						}
-					},
-					{
-						"key": "message",
-						"sortable": true,
-						"head": {
-							"title": "message"
-						}
+		return window.x.Table.build({
+			"id": "user_log_in_records",
+			"classes": {"host": "width-100"},
+			"page_size": 10,
+			"searchable": true,
+			"downloadable": true,
+			"columns": [
+				{
+					"key": "id",
+					"sortable": true,
+					"head": {
+						"title": "id"
 					}
-				],
-				"rows": build_table_rows()
-			},
-			"width-100"
-		);
+				},
+				{
+					"key": "metadata_created_at",
+					"sortable": true,
+					"head": {
+						"title": "metadata_created_at"
+					}
+				},
+				{
+					"key": "IP_address",
+					"sortable": true,
+					"head": {
+						"title": "IP_address"
+					}
+				},
+				{
+					"key": "user_agent",
+					"sortable": true,
+					"head": {
+						"title": "user_agent"
+					}
+				},
+				{
+					"key": "message",
+					"sortable": true,
+					"head": {
+						"title": "message"
+					}
+				}
+			],
+			"rows": build_table_rows()
+		});
 
 		function build_table_rows() {
 			const ROWS = [];
