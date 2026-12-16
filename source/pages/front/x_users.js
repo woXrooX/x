@@ -96,7 +96,9 @@ export async function after() {
 
 		return window.x.Table.build({
 			"id": "users",
-			"classes": {"host": "width-100"},
+			"classes": {
+				"host": "width-100"
+			},
 			"page_size": "all",
 			"searchable": true,
 			"downloadable": true,
