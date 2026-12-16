@@ -815,7 +815,7 @@ export default class Table extends HTMLElement {
 		let sort_icon = null;
 
 		if (sortable) {
-			row.insertAdjacentHTML("beforeend", `<x-svg name="sort_ASC" toggle="sort_DESC"></x-svg>`);
+			row.insertAdjacentHTML("beforeend", `<x-svg class="text-size-1-5em text-color-primary" name="sort_ASC" toggle="sort_DESC"></x-svg>`);
 			sort_icon = row.lastElementChild;
 		}
 

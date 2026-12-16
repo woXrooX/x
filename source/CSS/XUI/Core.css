@@ -933,6 +933,7 @@
 			.text-size-1-3em{font-size: 1.3em;}
 			.text-size-1-4em{font-size: 1.4em;}
 			.text-size-1-5em{font-size: 1.5em;}
+			.text-size-2em { font-size: 2em; }
 		}
 
 		@layer line_height{
