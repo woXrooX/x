@@ -49,7 +49,7 @@
 			}
 		],
 
-		"foot": [HTML string, ...] (optional, one per column)
+		"foot": [HTML string, ...] (optional, one per column, in "columns" order; missing ones are empty, extra ones are ignored)
 	}
 
 	The "checkable" default only applies to the rows the table starts with; rows added later use their own "checked".
@@ -61,6 +61,9 @@
 			"data" can hold any of the columns, or be left out. The checked state is kept.
 		remove_row(id) -> boolean (false when there's no such row)
 		get_row(id) -> {"id", "classes", "data"} copy, or null
+		remove_column(key) -> boolean (false when there's no such column)
+			Throws on the last column: a table needs at least one.
+			The column's cell leaves every row. A sort by it is cleared; a "title:value" search is matched again.
 
 	Methods when "checkable" is enabled:
 		get_checked_rows() -> [{"id", "classes", "data"}, ...] (insertion order, includes rows the search hides)
@@ -237,10 +240,11 @@ export default class Table extends HTMLElement {
 	// DOM ready: built on the first connect; until then changes only touch the records
 	#is_rendered = false;
 
+	// The given JSON, read while setting up the data and the DOM. The columns live in #columns from then on.
 	#JSON = false;
 
 	/*
-		The table's own columns, in display order: {key, title, sortable, th, sort_icon}.
+		The table's own columns, in display order: {key, title, sortable, th, sort_icon, foot_cell}.
 		The only place that knows the column order; everything else finds a column by its "key".
 		Built from the given columns, so outside code can't change them by mutating what it passed.
 	*/
@@ -251,6 +255,9 @@ export default class Table extends HTMLElement {
 
 	// Data <th> -> column, for the delegated sort click listener. The select-all <th> isn't in it.
 	#column_by_head_cell = new WeakMap();
+
+	// With a foot, every column has a foot cell, so the foot cells stay under their columns as columns go
+	#has_foot = false;
 
 	/*
 		Master data: normalized id -> {normalized_id, id, classes, data, tr, cells, checkbox, order}. Map keeps insertion order.
@@ -407,6 +414,45 @@ export default class Table extends HTMLElement {
 		return this.#export_row(record);
 	}
 
+	// The column's cell leaves every row; the <tr>s and the other cells stay, so they keep outside references and focus
+	remove_column(key) {
+		this.#assert_initialized();
+
+		if (typeof(key) !== "string" || key === '') throw new TypeError(`Table: a column "key" must be a non-empty string.`);
+
+		const column = this.#column_by_key.get(key);
+
+		if (column === undefined) return false;
+
+		if (this.#columns.length === 1) throw new Error(`Table: can't remove "${key}", the last column; a table needs at least one.`);
+
+		this.#columns.splice(this.#columns.indexOf(column), 1);
+		this.#column_by_key.delete(key);
+
+		for (const record of this.#records.values()) {
+			record.cells.get(key).remove();
+
+			record.data.delete(key);
+			record.cells.delete(key);
+		}
+
+		// Not in the DOM before the first draw; remove() does nothing then
+		column.th.remove();
+		column.foot_cell?.remove();
+
+		// A sort by this column is gone: back to insertion order
+		if (this.#sort?.column_key === key) this.#sort = null;
+
+		// The search is matched again, as if just typed: its "title:" may now point at another column, or none
+		if (this.#search !== null) this.#search = this.#parse_search(this.#search.value);
+
+		if (this.#is_rendered) this.#sync_colspans();
+
+		this.#refresh();
+
+		return true;
+	}
+
 	// In insertion order, including checked rows the current search hides
 	get_checked_rows() {
 		this.#assert_checkable();
@@ -463,9 +509,17 @@ export default class Table extends HTMLElement {
 		this.#page_size = Table.#parse_page_size(this.#JSON["page_size"]);
 		this.#is_checkable = this.#JSON["checkable"]?.["enabled"] === true;
 
-		// Columns first: every row is built from them
-		for (const definition of this.#JSON["columns"]) {
-			const column = this.#create_column(definition);
+		/*
+			Columns first: every row is built from them.
+			"foot" is matched to the columns by position here, once; from then on each column keeps its own foot cell.
+		*/
+		const definitions = this.#JSON["columns"];
+		const foot = this.#JSON["foot"] ?? [];
+
+		this.#has_foot = foot.length > 0;
+
+		for (let index = 0; index < definitions.length; index++) {
+			const column = this.#create_column(definitions[index], foot[index]);
 
 			this.#columns.push(column);
 			this.#column_by_key.set(column.key, column);
@@ -579,8 +633,9 @@ export default class Table extends HTMLElement {
 		Built once per column and kept for its whole life, like a row's <tr>.
 		The title is parsed in its own element, so even broken HTML in it can't swallow the sort icon.
 		The icon goes in as HTML, like before, so the <x-svg> sets itself up and draws only once the table is in the DOM.
+		"foot" is the column's foot HTML; with a foot, a column without one gets an empty cell.
 	*/
-	#create_column = (definition) => {
+	#create_column = (definition, foot) => {
 		const key = definition["key"];
 		const title = definition["title"];
 		const sortable = definition["sortable"] !== false;
@@ -592,14 +647,21 @@ export default class Table extends HTMLElement {
 		let sort_icon = null;
 
 		if (sortable) {
-			row.insertAdjacentHTML("beforeend", "<x-svg name=\"sort_ASC\" toggle=\"sort_DESC\"></x-svg>");
+			row.insertAdjacentHTML("beforeend", `<x-svg name="sort_ASC" toggle="sort_DESC"></x-svg>`);
 			sort_icon = row.lastElementChild;
 		}
 
 		const th = document.createElement("th");
 		th.append(row);
 
-		const column = {key, title, sortable, th, sort_icon};
+		let foot_cell = null;
+
+		if (this.#has_foot) {
+			foot_cell = document.createElement("td");
+			foot_cell.innerHTML = foot ?? '';
+		}
+
+		const column = {key, title, sortable, th, sort_icon, foot_cell};
 
 		this.#column_by_head_cell.set(th, column);
 
@@ -878,14 +940,13 @@ export default class Table extends HTMLElement {
 	};
 
 	#init_body_helpers = () => {
-		// The checkbox cell is layout, not data, so it only counts here
-		const column_count = this.#columns.length + (this.#is_checkable ? 1 : 0);
-
 		this.#empty_state_element = document.createElement("tr");
-		this.#empty_state_element.innerHTML = `<td colspan="${column_count}"></td>`;
+		this.#empty_state_element.innerHTML = "<td></td>";
 
 		this.#lazy_draw_loader_element = document.createElement("tr");
-		this.#lazy_draw_loader_element.innerHTML = `<td colspan="${column_count}" class="width-100 height-50px padding-5 loading-on-element loading-on-element-bg-unset"></td>`;
+		this.#lazy_draw_loader_element.innerHTML = `<td class="width-100 height-50px padding-5 loading-on-element loading-on-element-bg-unset"></td>`;
+
+		this.#sync_colspans();
 
 		this.#lazy_draw_observer = new IntersectionObserver(
 			(entries) => {
@@ -895,6 +956,14 @@ export default class Table extends HTMLElement {
 			},
 			{root: this.#main_element, threshold: 0.5}
 		);
+	};
+
+	// The empty state and the loader span the whole row. The checkbox cell is layout, not data, so it only counts here.
+	#sync_colspans = () => {
+		const column_count = this.#columns.length + (this.#is_checkable ? 1 : 0);
+
+		this.#empty_state_element.firstElementChild.colSpan = column_count;
+		this.#lazy_draw_loader_element.firstElementChild.colSpan = column_count;
 	};
 
 	#sync_lazy_draw_loader = () => {
@@ -972,7 +1041,7 @@ export default class Table extends HTMLElement {
 						<caption class="empty-display-none">${this.#JSON["caption"] ?? ''}</caption>
 						<thead><tr>${this.#build_check_all_HTML()}</tr></thead>
 						<tbody></tbody>
-						<tfoot><tr>${this.#build_foot_HTML()}</tr></tfoot>
+						<tfoot><tr>${this.#build_foot_spacer_HTML()}</tr></tfoot>
 					</table>
 				</main>
 
@@ -1000,6 +1069,13 @@ export default class Table extends HTMLElement {
 
 		// The data <th>s are built with their columns; they go after the select-all <th>
 		for (const column of this.#columns) head_row.append(column.th);
+
+		// Same for the foot cells, when the table has a foot
+		if (this.#has_foot) {
+			const foot_row = this.#main_element.querySelector(":scope > table > tfoot > tr");
+
+			for (const column of this.#columns) foot_row.append(column.foot_cell);
+		}
 
 		if (this.#footer_element === null) return;
 
@@ -1102,15 +1178,11 @@ export default class Table extends HTMLElement {
 		`;
 	};
 
-	#build_foot_HTML = () => {
-		let HTML = '';
+	// Only the cell under the checkbox column, which keeps the foot cells under their columns; each column builds its own, in #create_column
+	#build_foot_spacer_HTML = () => {
+		if (this.#has_foot === false || this.#is_checkable === false) return '';
 
-		for (const cell of this.#JSON["foot"] ?? []) HTML += `<td>${cell}</td>`;
-
-		// Keeps the foot cells under their columns
-		if (HTML !== '' && this.#is_checkable) HTML = "<td></td>" + HTML;
-
-		return HTML;
+		return "<td></td>";
 	};
 
 	#build_footer_HTML = () => {
