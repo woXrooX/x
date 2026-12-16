@@ -103,27 +103,45 @@ export async function after() {
 				"columns": [
 					{
 						"key": "id",
-						"title": "id"
+						"sortable": true,
+						"head": {
+							"title": "id"
+						}
 					},
 					{
 						"key": "eMail",
-						"title": "eMail"
+						"sortable": true,
+						"head": {
+							"title": "eMail"
+						}
 					},
 					{
 						"key": "full_name",
-						"title": "full_name"
+						"sortable": true,
+						"head": {
+							"title": "full_name"
+						}
 					},
 					{
 						"key": "roles",
-						"title": "roles"
+						"sortable": true,
+						"head": {
+							"title": "roles"
+						}
 					},
 					{
 						"key": "last_heartbeat_at",
-						"title": "last_heartbeat_at"
+						"sortable": true,
+						"head": {
+							"title": "last_heartbeat_at"
+						}
 					},
 					{
 						"key": "flag_deleted_at",
-						"title": "flag_deleted_at"
+						"sortable": true,
+						"head": {
+							"title": "flag_deleted_at"
+						}
 					}
 				],
 				"rows": build_table_rows()

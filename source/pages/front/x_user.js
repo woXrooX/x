@@ -131,23 +131,38 @@ export async function after() {
 				"columns": [
 					{
 						"key": "id",
-						"title": "id"
+						"sortable": true,
+						"head": {
+							"title": "id"
+						}
 					},
 					{
 						"key": "metadata_created_at",
-						"title": "metadata_created_at"
+						"sortable": true,
+						"head": {
+							"title": "metadata_created_at"
+						}
 					},
 					{
 						"key": "IP_address",
-						"title": "IP_address"
+						"sortable": true,
+						"head": {
+							"title": "IP_address"
+						}
 					},
 					{
 						"key": "user_agent",
-						"title": "user_agent"
+						"sortable": true,
+						"head": {
+							"title": "user_agent"
+						}
 					},
 					{
 						"key": "message",
-						"title": "message"
+						"sortable": true,
+						"head": {
+							"title": "message"
+						}
 					}
 				],
 				"rows": build_table_rows()
