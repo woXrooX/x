@@ -10,10 +10,22 @@
 
 	//// Build
 
-	// x.Table.build(JSON, classes): "classes" is optional, space-separated, and goes on the <x-table>
+	// x.Table.build(JSON): the JSON is the only argument, classes included
 	const table = x.Table.build({
 		// Optional. Becomes the element's id, so outside code can reach its rows: x-table#users tr#row_12. Also names the CSV: users.csv
 		"id": "users",
+
+		// Optional, and so is each key. Space-separated classes, added as given to each element's own; trusted, not checked.
+		"classes": {
+			// On the <x-table> itself
+			"host": "width-100",
+
+			// On the <main class="table-container"> around the <table>
+			"container_table": "table-column-dividers",
+
+			// On the <table>
+			"table": "table-layout-fixed"
+		},
 
 		// Optional, HTML
 		"caption": "Users",
@@ -83,7 +95,7 @@
 				}
 			}
 		]
-	}, "striped");
+	});
 
 	// The inline form: the JSON is its content, so its methods throw until it's appended to the DOM
 	<x-table>{"columns": [...], "rows": [...]}</x-table>
@@ -179,10 +191,8 @@ export default class Table extends HTMLElement {
 
 	/////////// APIs
 
-	static build(JSON, classes = null) {
+	static build(JSON) {
 		const table = document.createElement("x-table");
-
-		if (typeof(classes) === "string" && classes.trim() !== '') table.classList.add(...classes.trim().split(/\s+/));
 
 		table.set_JSON(JSON);
 
@@ -760,6 +770,9 @@ export default class Table extends HTMLElement {
 		// Our own id, known to outside code: x-table#users tr#row_123
 		if ("id" in value) this.id = Table.#normalize_id(value["id"]);
 
+		// Not in the template, so appended to the classes the element already has, like the inline form's class attribute
+		if (value["classes"]?.["host"]) this.className += ` ${value["classes"]["host"]}`;
+
 		this.#JSON = value;
 	};
 
@@ -1204,8 +1217,8 @@ export default class Table extends HTMLElement {
 					this.#build_download_HTML()
 				}</header>
 
-				<main class="table-container table-thead-sticky scrollbar-x width-100 min-height-0">
-					<table>
+				<main class="table-container table-thead-sticky scrollbar-x width-100 min-height-0 ${this.#JSON["classes"]?.["container_table"] ?? ''}">
+					<table class="${this.#JSON["classes"]?.["table"] ?? ''}">
 						<caption class="empty-display-none">${this.#JSON["caption"] ?? ''}</caption>
 						<thead><tr>${this.#build_check_all_HTML()}</tr></thead>
 						<tbody></tbody>
