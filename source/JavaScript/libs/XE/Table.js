@@ -66,11 +66,21 @@
 
 	Methods:
 		add_row(row)
+
 		update_row(row) -> boolean (false when there's no such row)
 			Merges: "classes" and each cell in "data" replace the current ones, anything left out stays as it was.
 			"data" can hold any of the columns, or be left out. The checked state is kept.
+
 		remove_row(id) -> boolean (false when there's no such row)
+
 		get_row(id) -> {"id", "classes", "data"} copy, or null
+
+		add_column(column)
+			A column as in "columns", plus two keys read only here:
+			"data": {"<row id>": cell, ...} (optional, cells as in a row's "data", for the rows already there; rows left out get an empty cell, unknown ids are ignored)
+			"insert_before": "<column key>" (optional, the column it goes in front of; at the end when left out or unknown)
+			Throws on a duplicate key or a bad cell, before anything changes. A "title:value" search is matched again, since the new title may fit it.
+
 		remove_column(key) -> boolean (false when there's no such column)
 			Throws on the last column: a table needs at least one.
 			The column's cell leaves every row. A sort by it is cleared; a "title:value" search is matched again.
@@ -452,6 +462,69 @@ export default class Table extends HTMLElement {
 		if (record === undefined) return null;
 
 		return this.#export_row(record);
+	}
+
+	/*
+		The column brings its cells for the rows already in the table, keyed by row id, the way a row brings its cells keyed by column.
+		Everything is checked before anything changes, so a mistake leaves the table as it was.
+	*/
+	add_column(definition) {
+		this.#assert_initialized();
+
+		Table.#validate_column(definition);
+
+		const key = definition["key"];
+
+		if (this.#column_by_key.has(key)) throw new Error(`Table: duplicate column key "${key}".`);
+
+		const data = definition["data"] ?? {};
+
+		if (typeof(data) !== "object" || Array.isArray(data))
+			throw new TypeError(`Table: the "data" of column "${key}" must be an object of cells keyed by row id.`);
+
+		// Only the rows the table has; ids that match no row are ignored
+		for (const record of this.#records.values())
+			if (Object.hasOwn(data, record.normalized_id)) Table.#validate_cell(key, data[record.normalized_id]);
+
+		// Left out or unknown: at the end
+		const before_column = this.#column_by_key.get(definition["insert_before"]);
+		const index = before_column === undefined ? this.#columns.length : this.#columns.indexOf(before_column);
+
+		const column = this.#create_column(definition);
+
+		this.#columns.splice(index, 0, column);
+		this.#column_by_key.set(key, column);
+
+		/*
+			Every row gets its cell, in front of the "insert_before" column's cell, or last.
+			Shallow copies, so outside code can't change stored cells by mutating what it passed.
+		*/
+		for (const record of this.#records.values()) {
+			const cell = Object.hasOwn(data, record.normalized_id) ? {...data[record.normalized_id]} : {value: null};
+			const td = Table.#create_cell(cell);
+
+			record.data.set(key, cell);
+			record.cells.set(key, td);
+
+			if (before_column === undefined) record.tr.append(td);
+			else record.cells.get(before_column.key).before(td);
+		}
+
+		// Not in the DOM before the first draw; after() and before() do nothing then, and the first draw places the <th>
+		if (before_column === undefined) this.#columns[index - 1].th.after(column.th);
+		else before_column.th.before(column.th);
+
+		// The search is matched again, as if just typed: the new title may be the first to fit its "title:"
+		if (this.#search !== null) this.#search = this.#parse_search(this.#search.value);
+
+		if (this.#is_rendered) {
+			this.#sync_colspans();
+
+			// Adds this column's foot cell, and the whole foot row if it's the first column with a foot
+			this.#sync_foot_row();
+		}
+
+		this.#refresh();
 	}
 
 	// The column's cell leaves every row; the <tr>s and the other cells stay, so they keep outside references and focus
