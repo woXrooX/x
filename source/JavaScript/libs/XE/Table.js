@@ -14,22 +14,30 @@
 
 		"page_size": number/"all" (optional, adds the page size picker and the footer, invalid numbers become 10),
 
-		"searchable": boolean (optional, "title:value" searches inside one column),
+		"searchable": boolean (optional, on only when true; "title:value" searches inside one column),
 
-		"downloadable": boolean (optional, CSV of the matched rows, all pages),
+		"downloadable": boolean (optional, on only when true; CSV of the matched rows, all pages),
 
 		"checkable": {
-			"enabled": boolean,
+			"enabled": boolean (on only when true),
 			"checked": "all"/[id, ...] (optional, which rows start checked, default none; unknown ids are ignored)
-		} (optional, adds a checkbox column; validated even when disabled, unknown keys throw),
+		} (optional, adds a checkbox column; "checked" is validated even when disabled),
 
 		"columns": [
 			{
 				"key": string (unique, names the column's cell in each row's "data"),
-				"title": HTML string,
-				"sortable": boolean (optional, default true)
+
+				"sortable": boolean (optional, on only when true),
+
+				"head": {
+					"title": HTML string/number
+				},
+
+				"foot": {
+					"content": HTML string/number
+				} (optional; the table shows a foot row while any column has one, and the others get an empty cell)
 			}
-		],
+		] (a column holds what it does; "head" and "foot" hold what their cells show),
 
 		"rows": [
 			{
@@ -47,10 +55,12 @@
 					}
 				} (one cell per column, in any order; each needs "value", "formatted_value" or both)
 			}
-		],
-
-		"foot": [HTML string, ...] (optional, one per column, in "columns" order; missing ones are empty, extra ones are ignored)
+		]
 	}
+
+	Unknown keys are ignored at every level; only the keys documented here are read.
+
+	Switches ("searchable", "downloadable", "checkable" "enabled", a column's "sortable") are on only when true; any other value means off, with no error.
 
 	The "checkable" default only applies to the rows the table starts with; rows added later use their own "checked".
 
@@ -144,6 +154,37 @@ export default class Table extends HTMLElement {
 
 		if ("classes" in cell && typeof(cell["classes"]) !== "string")
 			throw new TypeError(`Table: the "classes" of cell "${key}" must be a string.`);
+	}
+
+	/*
+		A column holds what it does; "head" and "foot" hold what their cells show, so options for those cells, like classes, go there.
+		Only what's required is checked; unknown keys are ignored. The key's uniqueness is checked by the caller, which knows the other columns.
+	*/
+	static #validate_column(column) {
+		if (column === null || typeof(column) !== "object" || Array.isArray(column))
+			throw new TypeError(`Table: every column must be an object like {"key": ..., "head": {"title": ...}}.`);
+
+		if (typeof(column["key"]) !== "string" || column["key"] === '')
+			throw new TypeError(`Table: every column needs a "key", a non-empty string.`);
+
+		const key = column["key"];
+		const head = column["head"];
+
+		if (head === null || typeof(head) !== "object" || Array.isArray(head))
+			throw new TypeError(`Table: column "${key}" needs a "head" like {"title": ...}.`);
+
+		if (typeof(head["title"]) !== "string" && typeof(head["title"]) !== "number")
+			throw new TypeError(`Table: the "head" of column "${key}" needs a "title", a string or a number.`);
+
+		if (!("foot" in column)) return;
+
+		const foot = column["foot"];
+
+		if (foot === null || typeof(foot) !== "object" || Array.isArray(foot))
+			throw new TypeError(`Table: the "foot" of column "${key}" must be an object like {"content": ...}.`);
+
+		if (typeof(foot["content"]) !== "string" && typeof(foot["content"]) !== "number")
+			throw new TypeError(`Table: the "foot" of column "${key}" needs a "content", a string or a number.`);
 	}
 
 	// "formatted_value" always wins for display (as HTML); otherwise the raw value is shown as plain text
@@ -244,7 +285,7 @@ export default class Table extends HTMLElement {
 	#JSON = false;
 
 	/*
-		The table's own columns, in display order: {key, title, sortable, th, sort_icon, foot_cell}.
+		The table's own columns, in display order: {key, title, sortable, has_foot, th, sort_icon, foot_cell}.
 		The only place that knows the column order; everything else finds a column by its "key".
 		Built from the given columns, so outside code can't change them by mutating what it passed.
 	*/
@@ -255,9 +296,6 @@ export default class Table extends HTMLElement {
 
 	// Data <th> -> column, for the delegated sort click listener. The select-all <th> isn't in it.
 	#column_by_head_cell = new WeakMap();
-
-	// With a foot, every column has a foot cell, so the foot cells stay under their columns as columns go
-	#has_foot = false;
 
 	/*
 		Master data: normalized id -> {normalized_id, id, classes, data, tr, cells, checkbox, order}. Map keeps insertion order.
@@ -300,6 +338,8 @@ export default class Table extends HTMLElement {
 	#footer_element = null;
 	#pagination_elements = null;
 	#check_all_element = null;
+	#foot_row_element = null;
+	#foot_spacer_element = null;
 
 
 	/////////// APIs
@@ -438,7 +478,6 @@ export default class Table extends HTMLElement {
 
 		// Not in the DOM before the first draw; remove() does nothing then
 		column.th.remove();
-		column.foot_cell?.remove();
 
 		// A sort by this column is gone: back to insertion order
 		if (this.#sort?.column_key === key) this.#sort = null;
@@ -446,7 +485,12 @@ export default class Table extends HTMLElement {
 		// The search is matched again, as if just typed: its "title:" may now point at another column, or none
 		if (this.#search !== null) this.#search = this.#parse_search(this.#search.value);
 
-		if (this.#is_rendered) this.#sync_colspans();
+		if (this.#is_rendered) {
+			this.#sync_colspans();
+
+			// Drops this column's foot cell, and the whole foot row if no column left has a foot
+			this.#sync_foot_row();
+		}
 
 		this.#refresh();
 
@@ -509,17 +553,9 @@ export default class Table extends HTMLElement {
 		this.#page_size = Table.#parse_page_size(this.#JSON["page_size"]);
 		this.#is_checkable = this.#JSON["checkable"]?.["enabled"] === true;
 
-		/*
-			Columns first: every row is built from them.
-			"foot" is matched to the columns by position here, once; from then on each column keeps its own foot cell.
-		*/
-		const definitions = this.#JSON["columns"];
-		const foot = this.#JSON["foot"] ?? [];
-
-		this.#has_foot = foot.length > 0;
-
-		for (let index = 0; index < definitions.length; index++) {
-			const column = this.#create_column(definitions[index], foot[index]);
+		// Columns first: every row is built from them
+		for (const definition of this.#JSON["columns"]) {
+			const column = this.#create_column(definition);
 
 			this.#columns.push(column);
 			this.#column_by_key.set(column.key, column);
@@ -574,11 +610,7 @@ export default class Table extends HTMLElement {
 		const column_keys = new Set();
 
 		for (const column of value["columns"]) {
-			if (column === null || typeof(column) !== "object" || !("title" in column))
-				throw new TypeError(`Table: every column must be an object with a "title".`);
-
-			if (typeof(column["key"]) !== "string" || column["key"] === '')
-				throw new TypeError("Table: every column needs a \"key\", a non-empty string.");
+			Table.#validate_column(column);
 
 			if (column_keys.has(column["key"])) throw new TypeError(`Table: duplicate column key "${column["key"]}".`);
 
@@ -595,15 +627,13 @@ export default class Table extends HTMLElement {
 		this.#JSON = value;
 	};
 
-	// Strict, even when disabled, so a mistake shows up whichever way the switch is set
+	/*
+		Validated even when disabled, so a mistake in its "checked" shows up whichever way the switch is set.
+		"enabled" itself is a switch: on only when true, anything else means off. Unknown keys are ignored.
+	*/
 	#validate_checkable = (checkable) => {
 		if (checkable === null || typeof(checkable) !== "object" || Array.isArray(checkable))
 			throw new TypeError("Table: \"checkable\" must be an object like {\"enabled\": true, \"checked\": \"all\"}.");
-
-		for (const key of Object.keys(checkable))
-			if (key !== "enabled" && key !== "checked") throw new TypeError(`Table: unknown key "${key}" in "checkable".`);
-
-		if (typeof(checkable["enabled"]) !== "boolean") throw new TypeError("Table: \"checkable\" needs \"enabled\": true or false.");
 
 		if (!("checked" in checkable) || checkable["checked"] === "all") return;
 
@@ -633,12 +663,14 @@ export default class Table extends HTMLElement {
 		Built once per column and kept for its whole life, like a row's <tr>.
 		The title is parsed in its own element, so even broken HTML in it can't swallow the sort icon.
 		The icon goes in as HTML, like before, so the <x-svg> sets itself up and draws only once the table is in the DOM.
-		"foot" is the column's foot HTML; with a foot, a column without one gets an empty cell.
+		Every column gets a foot cell, empty without a "foot", so the cells stay under their columns whichever ones have a foot.
 	*/
-	#create_column = (definition, foot) => {
+	#create_column = (definition) => {
 		const key = definition["key"];
-		const title = definition["title"];
-		const sortable = definition["sortable"] !== false;
+		// Sorting is opt-in: only true turns it on
+		const sortable = definition["sortable"] === true;
+		const title = definition["head"]["title"];
+		const has_foot = "foot" in definition;
 
 		const row = document.createElement("row");
 		row.className = `${sortable ? "cursor-pointer " : ''}gap-0-5 flex-row align-items-center justify-content-flex-start`;
@@ -654,14 +686,11 @@ export default class Table extends HTMLElement {
 		const th = document.createElement("th");
 		th.append(row);
 
-		let foot_cell = null;
+		const foot_cell = document.createElement("td");
 
-		if (this.#has_foot) {
-			foot_cell = document.createElement("td");
-			foot_cell.innerHTML = foot ?? '';
-		}
+		if (has_foot) foot_cell.innerHTML = definition["foot"]["content"];
 
-		const column = {key, title, sortable, th, sort_icon, foot_cell};
+		const column = {key, title, sortable, has_foot, th, sort_icon, foot_cell};
 
 		this.#column_by_head_cell.set(th, column);
 
@@ -1041,7 +1070,7 @@ export default class Table extends HTMLElement {
 						<caption class="empty-display-none">${this.#JSON["caption"] ?? ''}</caption>
 						<thead><tr>${this.#build_check_all_HTML()}</tr></thead>
 						<tbody></tbody>
-						<tfoot><tr>${this.#build_foot_spacer_HTML()}</tr></tfoot>
+						<tfoot><tr></tr></tfoot>
 					</table>
 				</main>
 
@@ -1070,12 +1099,11 @@ export default class Table extends HTMLElement {
 		// The data <th>s are built with their columns; they go after the select-all <th>
 		for (const column of this.#columns) head_row.append(column.th);
 
-		// Same for the foot cells, when the table has a foot
-		if (this.#has_foot) {
-			const foot_row = this.#main_element.querySelector(":scope > table > tfoot > tr");
+		this.#foot_row_element = this.#main_element.querySelector(":scope > table > tfoot > tr");
 
-			for (const column of this.#columns) foot_row.append(column.foot_cell);
-		}
+		if (this.#is_checkable) this.#foot_spacer_element = document.createElement("td");
+
+		this.#sync_foot_row();
 
 		if (this.#footer_element === null) return;
 
@@ -1124,10 +1152,7 @@ export default class Table extends HTMLElement {
 	};
 
 	#build_search_HTML = () => {
-		if (
-			!("searchable" in this.#JSON) ||
-			this.#JSON["searchable"] === false
-		) return '';
+		if (this.#JSON["searchable"] !== true) return '';
 
 		return `
 			<input
@@ -1148,10 +1173,7 @@ export default class Table extends HTMLElement {
 	};
 
 	#build_download_HTML = () => {
-		if (
-			!("downloadable" in this.#JSON) ||
-			this.#JSON["downloadable"] === false
-		) return '';
+		if (this.#JSON["downloadable"] !== true) return '';
 
 		return `
 			<x-svg
@@ -1178,11 +1200,32 @@ export default class Table extends HTMLElement {
 		`;
 	};
 
-	// Only the cell under the checkbox column, which keeps the foot cells under their columns; each column builds its own, in #create_column
-	#build_foot_spacer_HTML = () => {
-		if (this.#has_foot === false || this.#is_checkable === false) return '';
+	/*
+		Unlike the head row, the foot row comes and goes: it shows only while a column has a foot.
+		Rebuilt from "#columns" each time, with the same cells, so it follows the columns as they change.
+	*/
+	#sync_foot_row = () => {
+		let has_foot = false;
 
-		return "<td></td>";
+		for (const column of this.#columns)
+			if (column.has_foot) {
+				has_foot = true;
+				break;
+			}
+
+		if (has_foot === false) {
+			this.#foot_row_element.replaceChildren();
+			return;
+		}
+
+		const cells = [];
+
+		// Under the checkbox column, so the foot cells stay under their columns
+		if (this.#is_checkable) cells.push(this.#foot_spacer_element);
+
+		for (const column of this.#columns) cells.push(column.foot_cell);
+
+		this.#foot_row_element.replaceChildren(...cells);
 	};
 
 	#build_footer_HTML = () => {
