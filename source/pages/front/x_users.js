@@ -94,7 +94,7 @@ export async function after() {
 		else if ("data" in users) users = users["data"];
 		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_data")}</p>`;
 
-		return window.x.Table.build({
+		return x.Table.build({
 			"id": "users",
 			"classes": {
 				"host": "width-100"

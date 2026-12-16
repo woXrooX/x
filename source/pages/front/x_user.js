@@ -122,7 +122,7 @@ export async function after() {
 		else return `<p class="surface-info width-100 padding-1 text-size-0-8rem">${x.Lang.use("no_data")}</p>`;
 
 
-		return window.x.Table.build({
+		return x.Table.build({
 			"id": "user_log_in_records",
 			"classes": {
 				"host": "width-100"
