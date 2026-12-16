@@ -1244,6 +1244,39 @@
 					}
 				}
 			}
+
+			&.table-column-dividers {
+				& table {
+					& thead {
+						& th {
+							border-inline-end: 1px solid var(--color-brand-tint-5);
+						}
+					}
+
+					& tbody {
+						& tr {
+							&:has(input[type="checkbox"]:checked) td {
+								border-inline-end-color: var(--color-brand-tint-6);
+							}
+
+							& td {
+								border-inline-end: 1px solid var(--color-brand-tint-4);
+							}
+						}
+					}
+
+					& tfoot {
+						& td {
+							border-inline-end: 1px solid var(--color-brand-tint-5);
+						}
+					}
+
+					/* The container's border already closes the last column */
+					& :is(th, td):last-child {
+						border-inline-end: 0;
+					}
+				}
+			}
 		}
 	}
 
