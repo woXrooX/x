@@ -12,7 +12,7 @@
 
 	// x.Table.build(JSON, classes): "classes" is optional, space-separated, and goes on the <x-table>
 	const table = x.Table.build({
-		// Optional. Becomes the element's id, so outside code can reach its rows: x-table#users tr#row_12
+		// Optional. Becomes the element's id, so outside code can reach its rows: x-table#users tr#row_12. Also names the CSV: users.csv
 		"id": "users",
 
 		// Optional, HTML
@@ -21,7 +21,7 @@
 		// Optional. Adds the page size picker and the footer: a number or "all"; an invalid number becomes 10
 		"page_size": 10,
 
-		// Optional switch. Typing "title:value" searches inside one column, e.g. "price:125"
+		// Optional switch. Typing "title:value" searches inside the column whose head shows "title", e.g. "price:125"
 		"searchable": true,
 
 		// Optional switch. Downloads the matched rows as CSV, all pages
@@ -979,7 +979,10 @@ export default class Table extends HTMLElement {
 
 		const search = {value, column_key: null, column_value: ''};
 
-		// "title:value" searches inside the first column whose title contains "title"
+		/*
+			"title:value" searches inside the first column whose head text contains "title".
+			The text the head shows, not the title's HTML, so tags and attributes in a title can't match.
+		*/
 		const title_and_value = value.match(/^(.*?):(.*)$/);
 
 		if (title_and_value === null) return search;
@@ -989,7 +992,7 @@ export default class Table extends HTMLElement {
 		if (title === '') return search;
 
 		for (const column of this.#columns)
-			if (String(column.title).toLowerCase().includes(title)) {
+			if (Table.#cell_text(column.th).toLowerCase().includes(title)) {
 				search.column_key = column.key;
 				search.column_value = title_and_value[2].trim();
 				break;
@@ -1537,14 +1540,15 @@ export default class Table extends HTMLElement {
 	};
 
 	#listen_to_CSV_download_click = () => {
-		const element = this.#header_element.querySelector(`:scope > x-svg#download_CSV_${this.#ID}`);
+		const element = this.#header_element.querySelector(":scope > x-svg[name=download_v2]");
 
 		if (element === null) return;
 
 		element.onclick = () => {
 			const CSV_head = [];
 
-			for (const column of this.#columns) CSV_head.push(String(column.title));
+			// What the head shows, like the cells below: a title's HTML would land in the file as tags
+			for (const column of this.#columns) CSV_head.push(Table.#cell_text(column.th));
 
 			const CSV_data = [CSV_head];
 
@@ -1556,7 +1560,8 @@ export default class Table extends HTMLElement {
 				CSV_data.push(CSV_row);
 			}
 
-			download_CSV(CSV_data);
+			// Named after the table's id, like users.csv; without one, the CSV module's default name
+			download_CSV(CSV_data, this.id === '' ? undefined : `${this.id}.csv`);
 		};
 	};
 
