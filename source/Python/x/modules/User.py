@@ -101,6 +101,37 @@ if __name__ != "__main__":
 					user_id
 				]
 			)
+
+			if "error" in data: return False
+
+			return True
+
+
+		@staticmethod
+		def undo_soft_delete(user_id):
+			if not user_id: return False
+
+			data = PostgreSQL.execute(
+				SQL="""
+					UPDATE "users"
+
+					SET
+						"username" = "flag_deleted_username",
+						"eMail" = "flag_deleted_eMail",
+						"phone_number" = "flag_deleted_phone_number",
+						"flag_deleted_at" = NULL,
+						"flag_deleted_by_user" = NULL,
+						"flag_deleted_username" = NULL,
+						"flag_deleted_eMail" = NULL,
+						"flag_deleted_phone_number" = NULL
+
+					WHERE
+						"id" = %s AND
+						"flag_deleted_at" IS NOT NULL;
+				""",
+				params=[user_id]
+			)
+
 			if "error" in data: return False
 
 			return True
