@@ -82,7 +82,7 @@ export default class Language extends HTMLElement{
 
 			<x-modal trigger_selector="span#header_language_modal" modal_func="change_language">
 				<column class="padding-2 gap-1">
-					<p class="text-align-center text-size-1-5rem text-color-main">${Language.use("change_language")}</p>
+					<p class="text-align-center text-size-1-5rem text-color-brand">${Language.use("change_language")}</p>
 
 					${build_buttons_HTML()}
 				</column>
