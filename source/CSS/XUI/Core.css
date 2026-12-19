@@ -2926,7 +2926,7 @@
 			.border-bottom-color-transparent-important{ border-bottom-color: transparent !important; }
 
 
-			.border-color-main{border-color: var(--color-brand);}
+			.border-color-brand{border-color: var(--color-brand);}
 
 			.border-color-1{border-color: var(--color-brand-tint-1);}
 			.border-color-2{border-color: var(--color-brand-tint-2);}
