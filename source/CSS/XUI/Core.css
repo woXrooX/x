@@ -3025,7 +3025,7 @@
 
 
 		@layer color{
-			.outline-color-main{outline-color: var(--color-brand);}
+			.outline-color-brand{outline-color: var(--color-brand);}
 
 			.outline-color-1{outline-color: var(--color-brand-tint-1);}
 			.outline-color-2{outline-color: var(--color-brand-tint-2);}
