@@ -71,7 +71,7 @@ export default class Menu {
 	static set_active() {
 		if (!!Menu.#element === false) return;
 
-		const current_page = window.x.Router.current_route["name"];
+		const current_page = x.Router.current_route["name"];
 
 		for (const parent_menu of Menu.#main.querySelectorAll("section.parent_menu")) {
 			if (parent_menu.getAttribute("page") !== current_page) {
@@ -135,7 +135,7 @@ export default class Menu {
 		//// Page menu
 
 		if ("page" in menu) {
-			if (window.x.Router.guard(menu["page"]) === false) return null;
+			if (x.Router.guard(menu["page"]) === false) return null;
 
 			return {
 				"page": menu["page"],

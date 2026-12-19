@@ -6,7 +6,7 @@ export default function main(){
 	return `
 		<container class="padding-5 max-width-600px">
 			<form
-				action="/password_reset/${window.x.Router.current_route["URL_args"]["TOKEN"]}"
+				action="/password_reset/${x.Router.current_route["URL_args"]["TOKEN"]}"
 				for="password_reset"
 				autocomplete="off"
 				class="surface-v1 padding-5 gap-1" x-toast="on:any:message"

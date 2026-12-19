@@ -210,7 +210,7 @@ export default class Splitter extends HTMLElement {
 
 		// Restored on connect, so the page is painted with it right away
 		const PANE = this.#pane();
-		const SIZE = Splitter.#load()[window.x.Router.current_route.name]?.[this.getAttribute("name")];
+		const SIZE = Splitter.#load()[x.Router.current_route.name]?.[this.getAttribute("name")];
 
 		if (PANE != null && SIZE != undefined) this.#write(PANE, SIZE);
 	}
@@ -285,7 +285,7 @@ export default class Splitter extends HTMLElement {
 
 	// Saves the size for the current page; null forgets it. Splitters without a name aren't saved.
 	#save(size) {
-		const PAGE = window.x.Router.current_route.name;
+		const PAGE = x.Router.current_route.name;
 		const NAME = this.getAttribute("name");
 
 		if (PAGE == null || NAME == null) return;
