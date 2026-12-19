@@ -14,7 +14,7 @@ export default function main(){
 						<input type="number" name="verification_code" placeholder="Enter code">
 					</label>
 					<label>
-						<input class="btn btn-primary" type="submit" name="verify" value="${x.Lang.use("verify_eMail")}">
+						<input class="btn btn-brand" type="submit" name="verify" value="${x.Lang.use("verify_eMail")}">
 						<p for="eMail_confirmation"></p>
 					</label>
 				</form>

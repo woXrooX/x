@@ -35,9 +35,9 @@ export default class x_Audio extends HTMLElement {
 				</row>
 
 				<row class="flex-row width-auto gap-0-2">
-					<x-svg name="play_v1" color="white" class="btn btn-primary"></x-svg>
-					<x-svg name="pause_v1" color="white" class="btn btn-primary display-none"></x-svg>
-					<x-svg name="stop_v1" color="white" class="btn btn-primary"></x-svg>
+					<x-svg name="play_v1" color="white" class="btn btn-brand"></x-svg>
+					<x-svg name="pause_v1" color="white" class="btn btn-brand display-none"></x-svg>
+					<x-svg name="stop_v1" color="white" class="btn btn-brand"></x-svg>
 				</row>
 			</row>
 		`;

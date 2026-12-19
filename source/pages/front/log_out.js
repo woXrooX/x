@@ -14,7 +14,7 @@ export default function main(){
 				form_func="on_log_out_callback"
 			>
 				<label>
-					<input  class="btn btn-primary" type='submit' name='log_out' value='${x.Lang.use("log_out")}'>
+					<input  class="btn btn-brand" type='submit' name='log_out' value='${x.Lang.use("log_out")}'>
 					<p for='log_out'>${x.Lang.use("are_you_sure")}</p>
 				</label>
 			</form>

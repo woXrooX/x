@@ -33,7 +33,7 @@ export function feedback_leave_button(){
 				</label>
 
 				<label>
-					<input class="btn btn-primary" type="submit" name="leave_feedback" value="Submit">
+					<input class="btn btn-brand" type="submit" name="leave_feedback" value="Submit">
 					<p for="leave_feedback"></p>
 				</label>
 			</form>

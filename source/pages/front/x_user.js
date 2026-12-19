@@ -7,7 +7,7 @@ export default function main() {
 		<container class="padding-5 gap-0-5 max-width-1200px">
 			<row class="surface-v1 padding-2 flex-row justify-content-space-between align-items-center">
 				<row class="flex-row gap-0-5 width-auto align-items-center justify-content-flex-start">
-					<x-link go="history:back" class="btn btn-primary"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
+					<x-link go="history:back" class="btn btn-brand"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
 					<p>User</p>
 				</row>
 
@@ -75,7 +75,7 @@ export async function after() {
 				<x-modal trigger_selector="x-svg#modal_user_roles">
 					<form for="update:roles" class="padding-2 gap-0-5" x-modal="on:success:hide" x-toast="on:any:message">
 						${HTML}
-						<button type="submit" class="btn btn-primary"><x-svg name="save" color="white"></x-svg></button>
+						<button type="submit" class="btn btn-brand"><x-svg name="save" color="white"></x-svg></button>
 					</form>
 				</x-modal>
 			`;

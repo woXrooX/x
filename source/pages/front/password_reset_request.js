@@ -14,7 +14,7 @@ export default function main(){
 				</label>
 
 				<label>
-					<input  class="btn btn-primary" type="submit" name="password_reset_request" value="Check">
+					<input  class="btn btn-brand" type="submit" name="password_reset_request" value="Check">
 					<p for="password_reset_request"></p>
 				</label>
 			</form>

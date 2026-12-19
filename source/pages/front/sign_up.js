@@ -25,7 +25,7 @@ export default function main(){
 				</label>
 
 				<label>
-					<input  class="btn btn-primary" type="submit" name="sign_up" value="${x.Lang.use('sign_up')}">
+					<input  class="btn btn-brand" type="submit" name="sign_up" value="${x.Lang.use('sign_up')}">
 					<p for="sign_up"></p>
 				</label>
 

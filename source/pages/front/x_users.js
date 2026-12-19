@@ -12,7 +12,7 @@ export default async function main() {
 		<container class="page_x_users padding-2 gap-0-5">
 			<row class="surface-v1 padding-2 flex-row justify-content-space-between align-items-center">
 				<row class="flex-row gap-0-5 width-auto align-items-center justify-content-flex-start">
-					<x-link go="history:back" class="btn btn-primary"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
+					<x-link go="history:back" class="btn btn-brand"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
 					<p>DB.users.*</p>
 				</row>
 
@@ -29,7 +29,7 @@ export default async function main() {
 
 	function build_modal_form_create_user_HTML(){
 		return `
-			<x-svg id="modal_form_create_user" name="person_add" class="btn btn-primary" color="white"></x-svg>
+			<x-svg id="modal_form_create_user" name="person_add" class="btn btn-brand" color="white"></x-svg>
 			<x-tooltip trigger_selector="x-svg#modal_form_create_user" class="padding-1 text-size-0-6rem">${x.Lang.use("create_user")}</x-tooltip>
 			<x-modal trigger_selector="x-svg#modal_form_create_user">
 				<form for="create_user" class="padding-2" x-modal="on:success:hide" x-toast="on:any:message">
@@ -58,7 +58,7 @@ export default async function main() {
 					</label>
 
 					<label>
-						<button type="submit" class="btn btn-primary"><x-svg name="save" color="white"></x-svg></button>
+						<button type="submit" class="btn btn-brand"><x-svg name="save" color="white"></x-svg></button>
 						<p for="create_user"></p>
 					</label>
 				</form>

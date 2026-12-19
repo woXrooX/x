@@ -1329,7 +1329,7 @@ export default class Table extends HTMLElement {
 
 		return `
 			<x-svg
-				class="btn btn-primary btn-s"
+				class="btn btn-brand btn-s"
 
 				name="download_v2"
 				color="white"
@@ -1396,11 +1396,11 @@ export default class Table extends HTMLElement {
 				</section>
 
 				<section class="display-flex flex-row justify-content-flex-end gap-0-2">
-					<x-svg name="arrow_left_first_page" color="white" class="btn btn-primary btn-s"></x-svg>
-					<x-svg name="arrow_back_v1" color="white" class="btn btn-primary btn-s"></x-svg>
+					<x-svg name="arrow_left_first_page" color="white" class="btn btn-brand btn-s"></x-svg>
+					<x-svg name="arrow_back_v1" color="white" class="btn btn-brand btn-s"></x-svg>
 					<section class="display-flex flex-row gap-0-2"></section>
-					<x-svg name="arrow_forward_v1" color="white" class="btn btn-primary btn-s"></x-svg>
-					<x-svg name="arrow_right_last_page" color="white" class="btn btn-primary btn-s"></x-svg>
+					<x-svg name="arrow_forward_v1" color="white" class="btn btn-brand btn-s"></x-svg>
+					<x-svg name="arrow_right_last_page" color="white" class="btn btn-brand btn-s"></x-svg>
 				</section>
 			</footer>
 		`;
@@ -1442,7 +1442,7 @@ export default class Table extends HTMLElement {
 		for (let page = Math.max(current_page - 1, 1); page <= Math.min(current_page + 1, page_count); page++) {
 			const current_classes = page === current_page ? " disabled text-decoration-underline" : '';
 
-			buttons_HTML += `<button class="btn btn-primary btn-s${current_classes}" data-page="${page}">${page}</button>`;
+			buttons_HTML += `<button class="btn btn-brand btn-s${current_classes}" data-page="${page}">${page}</button>`;
 		}
 
 		this.#pagination_elements.numbers.innerHTML = buttons_HTML;

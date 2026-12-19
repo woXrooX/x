@@ -7,7 +7,7 @@ export default function main() {
 		<container class="padding-5 gap-0-5 max-width-1200px">
 			<row class="surface-v1 padding-2 flex-row justify-content-space-between align-items-center">
 				<row class="flex-row gap-0-5 width-auto align-items-center justify-content-flex-start">
-					<x-link go="history:back" class="btn btn-primary"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
+					<x-link go="history:back" class="btn btn-brand"><x-svg name="arrow_back_v1" color="white"></x-svg></x-link>
 					<p>${x.Lang.use("notifications")}</p>
 				</row>
 
@@ -52,7 +52,7 @@ export default function main() {
 		function build_anchor_notificatons_settings_HTML() {
 			if (!("x_notifications_settings" in window.x["configurations"]["pages"])) return '';
 
-			return `<a href="/x/notifications/settings" class="btn btn-primary"><x-svg name="gear" color="white"></x-svg></a>`;
+			return `<a href="/x/notifications/settings" class="btn btn-brand"><x-svg name="gear" color="white"></x-svg></a>`;
 		}
 	}
 }

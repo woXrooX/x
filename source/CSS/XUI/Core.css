@@ -552,7 +552,7 @@
 
 				/* Colors */
 
-				&.btn-primary{
+				&.btn-brand{
 					background-color: var(--color-brand);
 
 					&.btn-outline{

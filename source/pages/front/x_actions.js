@@ -91,7 +91,7 @@ export default async function main() {
 					</label>
 
 					<label>
-						<input class="btn btn-primary" type="submit" name="send" value="Send">
+						<input class="btn btn-brand" type="submit" name="send" value="Send">
 						<p for="eMail_send"></p>
 					</label>
 				</form>

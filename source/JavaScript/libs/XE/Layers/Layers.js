@@ -149,7 +149,7 @@ export default class Layers{
 				<layer class="surface-v1 overflow-hidden">
 					<x-svg
 						class="
-							btn	btn-primary btn-s
+							btn	btn-brand btn-s
 
 							position-fixed
 							top-5px
