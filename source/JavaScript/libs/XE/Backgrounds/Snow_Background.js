@@ -1,20 +1,29 @@
 /*
 	<x-snow-background>: snowy night in dark mode, pale winter day in light mode.
-	The pointer stirs the air, so flakes swirl in its wake. Snow collects on top of the footer,
-	where gusts blow powder off it. Pushed slowly it rolls into a snowball, swept fast it sprays.
+	The pointer stirs the air, so flakes swirl in its wake. Snow piles up on the elements you choose, like
+	the footer or a row of buttons, where gusts blow powder off it. Pushed slowly it rolls into a snowball,
+	swept fast it sprays.
 
 	Usage:
-		import Snow_Background from "/JavaScript/libs/XE/Snow_Background.js";
+		import Snow_Background from "/JavaScript/libs/XE/Backgrounds/Snow_Background.js";
 
-		document.querySelector("container.page_index").prepend(Snow_Background.build());
-		document.querySelector("container.page_index").prepend(Snow_Background.build({ "footer_element": "div#root > footer" }));
+		Snow_Background.build({
+			"parent_element": "container.page_home",
+			"pile_elements": ["div#root > footer", "nav#main_nav > button"]
+		});
+
+	build() puts the element at the start of parent_element and returns it.
 
 	It fills its parent element and sits behind the parent's content. For that it puts an inline
 	position: relative and isolation: isolate on the parent and keeps them there, see #set_up_parent().
 
 	Options:
-		footer_element: an element (or selector) whose top edge collects the snow. Off by default.
-		It's only measured, never changed. If it isn't on the page, the scene runs without the pile.
+		parent_element: the element (or selector) to put the scene in. Required.
+		pile_elements: an array of selectors (or elements). Every element they match gets a pile of snow on its
+		top edge, so "nav#main_nav > button" puts one on each button. None by default.
+		The elements are only measured, never changed, and stay clickable. They can join or leave the page later.
+		The snow is drawn right above the parent's content. Elements inside the fixed header or the menu
+		are above that, so they don't show any.
 		While the pointer is near the snow, the parent's cursor is an open hand.
 
 	Lifecycle: it starts when added to the DOM and cleans up when removed (loop, observers, listeners),
@@ -31,13 +40,14 @@
 		- Fade: the wind calms down.
 		The pointer only adds wind around itself. Flakes never look at the pointer, just at the wind where they are.
 
-	How the pile works:
-		It's a height map: one snow depth for every few pixels of the footer's top edge.
-		- A landing flake adds a small bump to #settled. The deeper the snow, the smaller the bump.
+	How a pile works:
+		It's a height map: one snow depth for every few pixels of the element's top edge.
+		- A landing flake adds a small bump to settled. The deeper the snow, the smaller the bump.
 		- #slide_snow() moves snow downhill where the slope is too steep.
-		- #heights is what gets drawn. It eases toward #settled, so bumps grow instead of popping in.
+		- heights is what gets drawn. It eases toward settled, so bumps grow instead of popping in.
 		- The pointer is a circle that carves both. Part of what it removes flies off: clumps, which fall and
 			add a little snow back where they land, and powder, which floats on the wind and fades.
+		- A narrow element, like a button, gets a smaller version of it all: scale says how small.
 
 	How a snowball works:
 		- Slow sideways pushes collect loose snow at the pointer. Once there's enough, it becomes a ball.
@@ -46,8 +56,10 @@
 			touching the snow with its left side means that the ground rises there, so it rolls to the right.
 		- It takes a thin layer of the snow it rolls over along. That adds to its area, not to its radius,
 			so a large ball grows slower than a small one.
-		- Two balls that meet merge, or burst into clumps if they were fast. Past the footer's end a ball
-			falls, and one that nobody touches for a while melts back into the pile.
+		- Two balls that meet merge, or burst into clumps if they were fast. One that nobody touches for a while
+			melts back into the pile.
+		- It rolls over gaps that are smaller than itself, like those between buttons. Past the end of a pile it
+			falls onto the next one below, where it bursts if it fell far, or off the page.
 */
 
 export default class Snow_Background extends HTMLElement {
@@ -75,19 +87,22 @@ export default class Snow_Background extends HTMLElement {
 	static #air_rounds = 12; // how precisely the air evens out, more = rounder swirls
 	static #air_lag = 0.3; // seconds flakes and powder take to follow the wind
 
-	// Pile
-	static #column_width = 4; // pixels between height map entries
+	// Piles
+	static #column_width = 4; // pixels between height map entries, roughly
 	static #pile_depth = 38; // pixels, the deepest the snow gets
-	static #start_fill = 0.35; // how full the pile is at the start (0–1)
+	static #full_pile_width = 380; // pixels, narrower elements get smaller piles
+	static #start_fill = 0.35; // how full a pile is at the start (0–1)
 	static #still_fill = 0.8; // how full it is with reduced motion, where it can't grow
 	static #flake_deposit = 4; // height of the bump one flake adds to bare ground
 	static #flake_deposit_reach = 28; // pixels to each side
 	static #max_slope = 0.55; // height difference per pixel before the snow slides
 	static #settle_ease = 3; // how quickly the drawn pile catches up
-	static #pile_overhang = 3; // pixels past the footer's sides
-	static #pile_corner = 20; // corner radius of the pile's ends
-	static #pile_lip = 9; // room for the snow hanging over the footer's edge
-	static #pile_headroom = 130; // room above the footer for the pile, the snowballs and the flying clumps
+	static #pile_fade_seconds = 0.5; // how long the snow takes to fade in when an element shows up
+	static #pile_overhang = 3; // pixels past the element's sides
+	static #pile_corner = 20; // corner radius of a pile's ends
+	static #pile_lip = 9; // room for the snow hanging over the element's edge
+	static #pile_headroom = 130; // room above the highest element for its pile, snowballs and flying clumps
+	static #window_margin = 128; // pixels above and below the window that are ready before they scroll into view
 
 	// Powder
 	static #max_powder = 140;
@@ -106,7 +121,7 @@ export default class Snow_Background extends HTMLElement {
 	static #pointer_gap_ms = 100; // after this long, the next event starts a new movement
 	static #hand_reach = 40; // pixels above the snow where the cursor becomes a hand
 	static #sweep_radius = 18; // pixels around the pointer
-	static #sweep_leftover = 1; // pixels of snow that stick to the footer
+	static #sweep_leftover = 1; // pixels of snow that stick to the element
 	static #spray_speed = 900; // pixels per second, slower pushes roll snowballs
 	static #spray_min = 0.25; // share of the full spray that slow pushes still throw (0–1)
 
@@ -120,13 +135,14 @@ export default class Snow_Background extends HTMLElement {
 	static #max_balls = 6;
 	static #ball_radius_min = 5;
 	static #ball_radius_max = 28;
+	static #ball_width_share = 0.1; // of the pile's width, the largest radius on a narrow pile
 	static #ball_layer = 2.8; // pixels, however deep the snow is, a ball only takes this much of it along
 	static #ball_gain = 1.6; // how much it grows for every pixel it takes, above 1 so thin snow is worth rolling too
 	static #ball_reach = 90; // pixels from the pointer where a ball stops feeling it
 	static #ball_lag = 0.1; // seconds a ball takes to follow the pointer
 	static #ball_roll_seconds = 0.7; // how long a ball keeps rolling without the pointer
 	static #ball_slope_pull = 500; // pixels per second squared, downhill
-	static #ball_burst_speed = 350; // pixels per second, balls that meet slower than this merge
+	static #ball_burst_speed = 350; // pixels per second, balls that meet slower than this merge, and fall without breaking
 	static #ball_burst_area = 60; // pixels of a bursting ball that become one clump
 	static #ball_rest_seconds = 20; // how long a ball lies still before it melts
 	static #ball_melt_speed = 3; // pixels of its radius per second
@@ -181,6 +197,8 @@ export default class Snow_Background extends HTMLElement {
 					position: absolute;
 					display: block;
 					pointer-events: none;
+					/* Otherwise the browser holds on to a canvas instead of the text when something above the window grows */
+					overflow-anchor: none;
 
 					&.scene, &.flakes {
 						inset: 0;
@@ -202,9 +220,20 @@ export default class Snow_Background extends HTMLElement {
 
 	/////////// APIs
 
-	static build(options = null) {
+	static build({
+		parent_element,
+		pile_elements = []
+	}) {
+		const parent = Snow_Background.#resolve_element(parent_element);
+
+		if (!parent)
+			throw new Error(`Snow_Background: parent_element "${parent_element}" matches no element.`);
+
 		const element = document.createElement("x-snow-background");
-		if (options) element.options = options;
+
+		element.options = {pile_elements: pile_elements};
+		parent.prepend(element);
+
 		return element;
 	}
 
@@ -213,6 +242,18 @@ export default class Snow_Background extends HTMLElement {
 
 	static #resolve_element(element_or_selector) {
 		return typeof element_or_selector === "string" ? document.querySelector(element_or_selector) : element_or_selector;
+	}
+
+	// Every element that the selectors match, each one once. A single one works without the array too.
+	static #resolve_elements(elements_or_selectors) {
+		const entries = Array.isArray(elements_or_selectors) ? elements_or_selectors : [elements_or_selectors];
+		const elements = new Set();
+
+		for (const entry of entries)
+			for (const element of typeof entry === "string" ? document.querySelectorAll(entry) : [entry])
+				if (element) elements.add(element);
+
+		return elements;
 	}
 
 	static #random_between(min_value, max_value) {
@@ -275,6 +316,18 @@ export default class Snow_Background extends HTMLElement {
 		context.setTransform(pixel_ratio, 0, 0, pixel_ratio, 0, 0);
 	}
 
+	/*
+		How far in from its side a rounded element is almost as high as in its middle. Snow that starts farther out
+		would float in the air. css_radius is a computed one, like "5px" or "50%".
+	*/
+	static #corner_inset(css_radius, rect) {
+		const drop = 2;
+		const wanted_radius = css_radius.includes('%') ? rect.width * parseFloat(css_radius) / 100 : parseFloat(css_radius);
+		const radius = Math.min(wanted_radius, rect.width / 2, rect.height / 2);
+
+		return radius > drop ? radius - Math.sqrt(drop * (2 * radius - drop)) : 0;
+	}
+
 	// Pixels per second squared. The air slows small pieces down more than large ones.
 	static #fall_gravity(radius) {
 		return Math.min(1600, 200 + radius * 90);
@@ -314,7 +367,6 @@ export default class Snow_Background extends HTMLElement {
 
 	#options = {};
 	#parent_element = null;
-	#footer_element = null;
 	#scene_context = null;
 	#flakes_context = null;
 	#pile_context = null;
@@ -335,6 +387,7 @@ export default class Snow_Background extends HTMLElement {
 
 	#flakes = [];
 	#pines = [];
+	#grove_phase = Math.random() * Math.PI * 2;
 	#clumps = [];
 	#powder = [];
 	#balls = [];
@@ -352,20 +405,20 @@ export default class Snow_Background extends HTMLElement {
 	#air_moving = false;
 
 	/*
-		The footer's top edge. x and y are relative to the parent. Things on the ledge have their own coordinates:
-		x from its left end, y upward from the footer. page_left and page_right are the page's sides in those.
-		{ x, y, width, depth, round_left, round_right, page_left, page_right }
+		Element → its pile, see #create_pile(). #piles are the ones whose element is showing, updated every frame.
+		Like everything in the scene they're placed relative to the parent, with y pointing down.
 	*/
-	#ledge = null;
-	#settled = [];
-	#heights = [];
-	#depth_limits = [];
-	#edge_scales = [];
-	#pile_phases = [];
+	#pile_by_element = new Map();
+	#piles = [];
+	// Where the piles' canvas is: { left, top, width, height }
+	#pile_area = null;
+	// What falls below this has left the page
+	#floor_y = 0;
 
 	// Seconds until the next gust. Below zero while one is blowing.
 	#gust_countdown = 1;
-	#gust_x = null;
+	// Where it blows: { pile, x }
+	#gust_spot = null;
 
 	// { x, y, time, speed_x }, relative to the parent. null while there's none, e.g. outside the window.
 	#pointer = null;
@@ -377,10 +430,15 @@ export default class Snow_Background extends HTMLElement {
 	#time = 0;
 	#last_time = 0;
 	#frame_id = null;
+	// What the picture was last drawn for, with reduced motion
+	#still_state = '';
 	#resize_timer = null;
 	#resize_observer = null;
 	#intersection_observer = null;
 	#parent_observer = null;
+	#page_observer = null;
+	// What the intersection observer sees on the screen
+	#visible_elements = new Set();
 	#abort_controller = null;
 
 
@@ -396,14 +454,15 @@ export default class Snow_Background extends HTMLElement {
 		this.#pile_context = shadow.querySelector("canvas.pile").getContext("2d");
 
 		this.#reduce_motion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-		for (let i = 0; i < 4; i++) this.#pile_phases.push(Math.random() * Math.PI * 2);
 
 		// The parent may change size without the window resizing, so observe the parent itself
 		this.#resize_observer = new ResizeObserver(this.#handle_resize);
 		// A class or inline style change on the parent can change its position, so re-check then
 		this.#parent_observer = new MutationObserver(() => this.#set_up_parent());
-		// Reduced motion has no loop to pause
-		if (!this.#reduce_motion) this.#intersection_observer = new IntersectionObserver(this.#handle_intersection);
+		// Elements that match can join or leave the page at any time
+		this.#page_observer = new MutationObserver(() => this.#collect_piles());
+		// The margin is for the snow above an element that isn't in view itself
+		this.#intersection_observer = new IntersectionObserver(this.#handle_intersection, {rootMargin: `${Snow_Background.#window_margin}px`});
 	}
 
 	get options() {
@@ -412,7 +471,7 @@ export default class Snow_Background extends HTMLElement {
 
 	set options(value) {
 		this.#options = value && typeof value === "object" ? value : {};
-		if (this.#parent_element) this.#set_up_footer();
+		if (this.#parent_element) this.#collect_piles();
 	}
 
 	// Also runs when the element is moved, so everything here is undone in disconnectedCallback
@@ -428,13 +487,14 @@ export default class Snow_Background extends HTMLElement {
 		this.#day_target = Snow_Background.#read_day_target();
 		this.#day_amount = this.#day_target;
 		this.#palette_day_amount = null;
+		this.#still_state = '';
 
 		this.#set_up_parent();
 		this.#resize_scene();
-		this.#set_up_footer();
+		this.#collect_piles();
 		this.#start_listening();
 
-		if (!this.#reduce_motion) this.#start_loop();
+		this.#start_loop();
 	}
 
 	disconnectedCallback() {
@@ -445,7 +505,9 @@ export default class Snow_Background extends HTMLElement {
 		this.#abort_controller.abort();
 		this.#resize_observer.disconnect();
 		this.#parent_observer.disconnect();
-		this.#intersection_observer?.disconnect();
+		this.#page_observer.disconnect();
+		this.#intersection_observer.disconnect();
+		this.#visible_elements.clear();
 
 		// Without a pointer this gives the parent its own cursor back
 		this.#handle_pointer_leave();
@@ -453,8 +515,8 @@ export default class Snow_Background extends HTMLElement {
 
 		// The parent's positioning stays on purpose, see #set_up_parent()
 		this.#parent_element = null;
-		this.#footer_element = null;
-		this.#ledge = null;
+		this.#pile_by_element.clear();
+		this.#piles = [];
 		this.#clumps = [];
 		this.#powder = [];
 		this.#balls = [];
@@ -480,12 +542,24 @@ export default class Snow_Background extends HTMLElement {
 		if (parent_style.isolation !== "isolate") parent_style.isolation = "isolate";
 	}
 
-	#set_up_footer() {
-		if (this.#footer_element) this.#resize_observer.unobserve(this.#footer_element);
-		this.#footer_element = Snow_Background.#resolve_element(this.#options["footer_element"]) ?? null;
-		if (this.#footer_element) this.#resize_observer.observe(this.#footer_element);
+	// Runs again whenever the page changes. Elements that still match keep their snow.
+	#collect_piles() {
+		const elements = Snow_Background.#resolve_elements(this.#options["pile_elements"]);
 
-		if (this.#reduce_motion) this.#draw_still();
+		for (const element of this.#pile_by_element.keys()) {
+			if (elements.has(element)) continue;
+
+			this.#pile_by_element.delete(element);
+			this.#intersection_observer.unobserve(element);
+			this.#visible_elements.delete(element);
+		}
+
+		for (const element of elements) {
+			if (this.#pile_by_element.has(element)) continue;
+
+			this.#pile_by_element.set(element, this.#create_pile(element));
+			this.#intersection_observer.observe(element);
+		}
 	}
 
 	#start_listening() {
@@ -493,8 +567,9 @@ export default class Snow_Background extends HTMLElement {
 
 		this.#resize_observer.observe(this.#parent_element);
 		this.#parent_observer.observe(this.#parent_element, { attributes: true, attributeFilter: ["class", "style"] });
+		this.#page_observer.observe(document.body, {childList: true, subtree: true});
 		// Observe a canvas: an element with display: contents has no box to intersect
-		this.#intersection_observer?.observe(this.#flakes_context.canvas);
+		this.#intersection_observer.observe(this.#flakes_context.canvas);
 
 		window.addEventListener("x.event.Color_Mode", this.#handle_color_mode, {signal});
 		// Also fires when devicePixelRatio changes, e.g. on zoom
@@ -529,8 +604,8 @@ export default class Snow_Background extends HTMLElement {
 		this.#pixel_ratio = pixel_ratio;
 		Snow_Background.#size_canvas(this.#scene_context, view_width, view_height, pixel_ratio);
 		Snow_Background.#size_canvas(this.#flakes_context, view_width, view_height, pixel_ratio);
-		// Makes the next #update_ledge() size the pile's canvas again
-		this.#ledge = null;
+		// Makes the next #place_pile_canvas() size that one again too
+		this.#pile_area = null;
 		// Setting a canvas's size clears it
 		this.#palette_day_amount = null;
 
@@ -543,95 +618,153 @@ export default class Snow_Background extends HTMLElement {
 	}
 
 	/*
-		Runs every frame, because the footer moves whenever anything between it and the parent changes height.
-		Reading positions is cheap here: nothing in the loop changes the layout unless the footer moved.
+		Runs every frame, because the elements move whenever something around them changes size.
+		Reading positions is cheap here: nothing in the loop changes the layout, except where the piles' canvas is.
 	*/
-	#update_ledge() {
+	#update_piles() {
 		const parent_rect = this.#parent_element.getBoundingClientRect();
-		this.#parent_left = parent_rect.left;
-		this.#parent_top = parent_rect.top;
+		// The canvases start inside the parent's border
+		this.#parent_left = parent_rect.left + this.#parent_element.clientLeft;
+		this.#parent_top = parent_rect.top + this.#parent_element.clientTop;
 
-		const footer_rect = this.#footer_element?.getBoundingClientRect();
-		// No footer, or it's hidden
-		if (!footer_rect || footer_rect.width === 0) {
-			this.#ledge = null;
-			this.#pile_context.canvas.style.display = "none";
+		this.#piles = [];
+		for (const pile of this.#pile_by_element.values())
+			if (this.#update_pile(pile)) this.#piles.push(pile);
+			else pile.opacity = 0;
+
+		this.#place_pile_canvas();
+	}
+
+	// Returns false if the element can't be seen: hidden, not faded in yet or beside the page
+	#update_pile(pile) {
+		if (!pile.element.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
+
+		const page_width = document.documentElement.clientWidth;
+		const rect = pile.element.getBoundingClientRect();
+		if (rect.width === 0 || rect.right <= 0 || rect.left >= page_width) return false;
+
+		// Where the element touches the page's edge the snow runs off it. Elsewhere it ends in a rounded corner.
+		const round_left = rect.left >= Snow_Background.#pile_overhang;
+		const round_right = rect.right <= page_width - Snow_Background.#pile_overhang;
+		const shape = [Math.round(rect.width), Math.round(rect.height), round_left, round_right].join();
+		if (shape !== pile.shape) {
+			pile.shape = shape;
+			this.#shape_pile(pile, rect, round_left, round_right);
+		}
+
+		const x = rect.left - this.#parent_left + pile.start;
+		const y = rect.top - this.#parent_top;
+
+		// Snowballs move along with the element
+		for (const ball of this.#balls) {
+			if (ball.pile !== pile) continue;
+
+			ball.x += x - pile.x;
+			ball.y += y - pile.y;
+		}
+
+		pile.x = x;
+		pile.y = y;
+		pile.bottom = y + Math.max(Snow_Background.#pile_lip, rect.height);
+
+		return true;
+	}
+
+	#shape_pile(pile, rect, round_left, round_right) {
+		const style = getComputedStyle(pile.element);
+		pile.round_left = round_left;
+		pile.round_right = round_right;
+		// The square root keeps the snow on a button from getting too thin to see
+		pile.scale = Math.min(1, Math.sqrt(rect.width / Snow_Background.#full_pile_width));
+
+		const overhang = Snow_Background.#pile_overhang * pile.scale;
+		pile.start = round_left ? Snow_Background.#corner_inset(style.borderTopLeftRadius, rect) - overhang : 0;
+		const end = rect.width - (round_right ? Snow_Background.#corner_inset(style.borderTopRightRadius, rect) - overhang : 0);
+		pile.width = end - pile.start;
+		pile.ball_radius_max = Math.min(Snow_Background.#ball_radius_max, pile.width * Snow_Background.#ball_width_share);
+
+		this.#build_height_map(pile);
+	}
+
+	/*
+		As wide as the page, from above the highest element down to the floor, so a snowball can roll off one
+		element and fall onto another. On a long page it only covers the part around the window and follows it.
+		Never lower than the parent or the lowest element, so it can't make the page longer.
+	*/
+	#place_pile_canvas() {
+		const style = this.#pile_context.canvas.style;
+		if (this.#piles.length === 0) {
+			this.#pile_area = null;
+			style.display = "none";
 			return;
 		}
 
-		// Where the footer touches the page's edge the snow runs off it. Elsewhere it ends in a rounded corner.
-		// Staying inside the page also means the pile never causes a horizontal scrollbar.
-		const page_width = document.documentElement.clientWidth;
-		const overhang = Snow_Background.#pile_overhang;
-		const round_left = footer_rect.left >= overhang;
-		const round_right = footer_rect.right <= page_width - overhang;
-		const left = round_left ? footer_rect.left - overhang : Math.max(0, footer_rect.left);
-		const right = round_right ? footer_rect.right + overhang : Math.min(page_width, footer_rect.right);
-		const ledge = {
-			x: left - parent_rect.left,
-			y: footer_rect.top - parent_rect.top,
-			width: Math.max(0, right - left),
-			depth: Math.max(Snow_Background.#pile_lip, Math.floor(footer_rect.height)),
-			round_left: round_left,
-			round_right: round_right,
-			page_left: -left,
-			page_right: page_width - left
-		};
+		let highest_y = Infinity;
+		this.#floor_y = this.#view_height;
+		for (const pile of this.#piles) {
+			highest_y = Math.min(highest_y, pile.y);
+			this.#floor_y = Math.max(this.#floor_y, pile.bottom);
+		}
 
-		const previous = this.#ledge;
-		this.#ledge = ledge;
-		const same_ends = previous?.width === ledge.width && previous.round_left === round_left && previous.round_right === round_right;
-		const same_canvas = same_ends && previous.depth === ledge.depth && previous.page_left === ledge.page_left && previous.page_right === ledge.page_right;
-		if (same_canvas && previous.x === ledge.x && previous.y === ledge.y) return;
+		const full_top = Math.floor(highest_y - Snow_Background.#pile_headroom);
+		const full_height = Math.floor(this.#floor_y) - full_top;
+		// It follows in steps of one margin, so there's always at least one ready on both sides
+		const margin = Snow_Background.#window_margin;
+		const window_top = (Math.floor(-this.#parent_top / margin) - 1) * margin;
+		const left = -this.#parent_left;
+		const width = document.documentElement.clientWidth;
+		const height = Math.min(full_height, window.innerHeight + margin * 3);
+		const top = Snow_Background.#clamp(window_top, full_top, full_top + full_height - height);
 
-		// As wide as the page and down to the footer's bottom, so a ball can fall past the footer's end
-		const headroom = Snow_Background.#pile_headroom;
-		const pile_style = this.#pile_context.canvas.style;
-		pile_style.display = '';
-		pile_style.left = `${ledge.x + ledge.page_left}px`;
-		pile_style.top = `${ledge.y - headroom}px`;
-		if (same_canvas) return;
+		const previous = this.#pile_area;
+		this.#pile_area = {left: left, top: top, width: width, height: height};
 
-		pile_style.width = `${page_width}px`;
-		pile_style.height = `${headroom + ledge.depth}px`;
-		Snow_Background.#size_canvas(this.#pile_context, page_width, headroom + ledge.depth, this.#pixel_ratio);
-		// Puts 0, 0 at the left end of the footer's top edge
-		this.#pile_context.translate(-ledge.page_left, headroom);
-		if (!same_ends) this.#build_height_map();
+		if (previous?.left !== left || previous.top !== top) {
+			style.display = '';
+			style.left = `${left}px`;
+			style.top = `${top}px`;
+		}
+
+		if (previous?.width !== width || previous.height !== height) {
+			style.width = `${width}px`;
+			style.height = `${height}px`;
+			Snow_Background.#size_canvas(this.#pile_context, width, height, this.#pixel_ratio);
+		}
 	}
 
 	// Keeps the snow that's already there, stretched to the new width
-	#build_height_map() {
-		// At least two, because #surface_height() blends neighbours
-		const column_count = Math.max(2, Math.ceil(this.#ledge.width / Snow_Background.#column_width) + 1);
+	#build_height_map(pile) {
+		// Enough for both ends and something in between
+		const column_count = Math.max(4, Math.round(pile.width / Snow_Background.#column_width) + 1);
 		const start_fill = this.#reduce_motion ? Snow_Background.#still_fill : Snow_Background.#start_fill;
-		const phases = this.#pile_phases;
-		const previous = this.#settled;
-		const corner = Snow_Background.#pile_corner;
+		const phases = pile.phases;
+		const previous = pile.settled;
+		const corner = Snow_Background.#pile_corner * pile.scale;
 
-		this.#settled = [];
-		this.#depth_limits = [];
-		this.#edge_scales = [];
+		pile.column_width = pile.width / (column_count - 1);
+		pile.settled = [];
+		pile.depth_limits = [];
+		pile.edge_scales = [];
 
 		for (let i = 0; i < column_count; i++) {
-			const x = Math.min(i * Snow_Background.#column_width, this.#ledge.width);
+			const x = i * pile.column_width;
 
 			// Slow waves, so a full pile still rolls like a drift
 			const wave = 0.74 + 0.17 * Math.sin(x / 150 + phases[0]) + 0.09 * Math.sin(x / 53 + phases[1]);
-			const depth_limit = Snow_Background.#pile_depth * wave;
-			this.#depth_limits.push(depth_limit);
+			const depth_limit = Snow_Background.#pile_depth * pile.scale * wave;
+			pile.depth_limits.push(depth_limit);
 
-			if (previous.length > 0) this.#settled.push(previous[Math.round(i / (column_count - 1 || 1) * (previous.length - 1))]);
-			else this.#settled.push(depth_limit * start_fill);
+			if (previous.length > 0) pile.settled.push(Math.min(depth_limit, previous[Math.round(i / (column_count - 1) * (previous.length - 1))]));
+			else pile.settled.push(depth_limit * start_fill);
 
 			// Quarter circle at each rounded end
 			let edge_distance = corner;
-			if (this.#ledge.round_left) edge_distance = Math.min(edge_distance, x);
-			if (this.#ledge.round_right) edge_distance = Math.min(edge_distance, this.#ledge.width - x);
-			this.#edge_scales.push(Math.sqrt(1 - (1 - edge_distance / corner) ** 2));
+			if (pile.round_left) edge_distance = Math.min(edge_distance, x);
+			if (pile.round_right) edge_distance = Math.min(edge_distance, Math.max(0, pile.width - x));
+			pile.edge_scales.push(Math.sqrt(1 - (1 - edge_distance / corner) ** 2));
 		}
 
-		this.#heights = this.#settled.slice();
+		pile.heights = pile.settled.slice();
 	}
 
 	//// Loop
@@ -640,7 +773,7 @@ export default class Snow_Background extends HTMLElement {
 		if (this.#frame_id !== null || !this.#parent_element) return;
 		// The first frame after a pause shouldn't see the paused time as a jump
 		this.#last_time = 0;
-		this.#frame_id = requestAnimationFrame(this.#render_frame);
+		this.#frame_id = requestAnimationFrame(this.#reduce_motion ? this.#render_still : this.#render_frame);
 	}
 
 	#stop_loop() {
@@ -659,17 +792,20 @@ export default class Snow_Background extends HTMLElement {
 		const day_step = delta_s / Snow_Background.#mode_transition_seconds;
 		this.#day_amount += Snow_Background.#clamp(this.#day_target - this.#day_amount, -day_step, day_step);
 
-		this.#update_ledge();
+		this.#update_piles();
 		this.#follow_pointer(time_ms);
 		this.#move_air(delta_s);
 		this.#move_flakes(delta_s);
-		if (this.#ledge) {
+		if (this.#piles.length > 0) {
 			this.#blow_powder(delta_s);
 			this.#move_powder(delta_s);
 			this.#move_clumps(delta_s);
 			this.#move_balls(delta_s);
-			this.#slide_snow();
-			this.#settle_snow(delta_s);
+			for (const pile of this.#piles) {
+				pile.opacity = Math.min(1, pile.opacity + delta_s / Snow_Background.#pile_fade_seconds);
+				this.#slide_snow(pile);
+				this.#settle_snow(pile, delta_s);
+			}
 		}
 
 		this.#update_cursor();
@@ -677,11 +813,26 @@ export default class Snow_Background extends HTMLElement {
 		this.#frame_id = requestAnimationFrame(this.#render_frame);
 	};
 
-	// Reduced motion: one finished picture instead of a loop
-	#draw_still() {
-		this.#update_ledge();
+	/*
+		Reduced motion: a finished picture. The elements can still move at any time, for example when a menu
+		above them opens, so it checks on every frame where they are. It only draws again if that has changed.
+	*/
+	#render_still = () => {
+		this.#frame_id = requestAnimationFrame(this.#render_still);
+		this.#update_piles();
+
+		const state = [this.#view_width, this.#view_height, this.#pixel_ratio, this.#day_amount, this.#pile_area?.top];
+		for (const pile of this.#piles) {
+			pile.opacity = 1;
+			state.push(pile.x, pile.y, pile.width);
+		}
+
+		const still_state = state.join();
+		if (still_state === this.#still_state) return;
+
+		this.#still_state = still_state;
 		this.#draw();
-	}
+	};
 
 	//// Event handlers
 
@@ -690,22 +841,23 @@ export default class Snow_Background extends HTMLElement {
 		this.#resize_timer = setTimeout(() => {
 			this.#set_up_parent();
 			this.#resize_scene();
-			if (this.#reduce_motion) this.#draw_still();
 		}, Snow_Background.#resize_debounce_ms);
 	};
 
-	// Pauses the loop while the scene is scrolled out of view
+	// Pauses the loop while the scene and all elements with a pile are scrolled out of view
 	#handle_intersection = (entries) => {
-		if (entries[entries.length - 1].isIntersecting) this.#start_loop();
+		for (const entry of entries)
+			if (entry.isIntersecting) this.#visible_elements.add(entry.target);
+			else this.#visible_elements.delete(entry.target);
+
+		if (this.#visible_elements.size > 0) this.#start_loop();
 		else this.#stop_loop();
 	};
 
 	// The app switched color mode: set the target, the loop animates toward it
 	#handle_color_mode = () => {
 		this.#day_target = Snow_Background.#read_day_target();
-		if (!this.#reduce_motion) return;
-		this.#day_amount = this.#day_target;
-		this.#draw_still();
+		if (this.#reduce_motion) this.#day_amount = this.#day_target;
 	};
 
 	// Only takes note, #follow_pointer() does the work once per frame. With several fingers, the first one counts.
@@ -760,13 +912,22 @@ export default class Snow_Background extends HTMLElement {
 		const spray = is_push ? Math.max(Snow_Background.#spray_min, speed / Snow_Background.#spray_speed) : 1;
 		const step_count = Math.ceil(distance / (Snow_Background.#sweep_radius / 2)) || 1;
 		let swept_area = 0;
+		let swept_pile = null;
 		for (let i = 1; i <= step_count; i++) {
 			const x = from.x + distance_x * i / step_count;
 			const y = from.y + distance_y * i / step_count;
 			this.#stir_air(x, y, distance_x / step_count, distance_y / step_count);
-			if (this.#ledge) swept_area += this.#sweep_snow(x - this.#ledge.x, this.#ledge.y - y, Snow_Background.#sweep_radius, pointer.speed_x, spray);
+
+			for (const pile of this.#piles) {
+				// Smaller for a small pile, otherwise pointing at the middle of a button would already clear its snow
+				const area = this.#sweep_snow(pile, x, y, Snow_Background.#sweep_radius * pile.scale, pointer.speed_x, spray);
+				if (area === 0) continue;
+
+				swept_area += area;
+				swept_pile = pile;
+			}
 		}
-		if (is_push && swept_area > 0) this.#gather_snow(Snow_Background.#sticking_area(swept_area, distance_x));
+		if (is_push && swept_pile) this.#gather_snow(swept_pile, Snow_Background.#sticking_area(swept_area, distance_x));
 	}
 
 	// An open hand hints that the snow can be played with
@@ -781,13 +942,19 @@ export default class Snow_Background extends HTMLElement {
 	}
 
 	#pointer_near_snow() {
-		if (!this.#pointer || !this.#ledge) return false;
-		const ledge_x = this.#pointer.x - this.#ledge.x;
-		const height = this.#ledge.y - this.#pointer.y;
-		// On the footer itself the cursor stays as it is
-		if (height < 0) return false;
-		if (this.#find_held_ball()) return true;
-		return ledge_x >= 0 && ledge_x <= this.#ledge.width && height < this.#surface_height(ledge_x) + Snow_Background.#hand_reach;
+		if (!this.#pointer || this.#piles.length === 0) return false;
+
+		const {x, y} = this.#pointer;
+		const held_ball = this.#find_held_ball();
+		if (held_ball?.pile && y <= held_ball.pile.y) return true;
+
+		for (const pile of this.#piles) {
+			// On the element itself the cursor stays as it is
+			if (x < pile.x || x > pile.x + pile.width || y > pile.y) continue;
+			if (y > this.#surface_y(pile, x) - Snow_Background.#hand_reach * pile.scale) return true;
+		}
+
+		return false;
 	}
 
 	//// Air
@@ -929,12 +1096,14 @@ export default class Snow_Background extends HTMLElement {
 			sway_rate: random_between(0.3, 0.9),
 			sway_phase: random_between(0, Math.PI * 2),
 			push_x: 0,
-			push_y: 0
+			push_y: 0,
+			has_landed: false
 		};
 	}
 
 	#move_flakes(delta_s) {
 		for (const flake of this.#flakes) {
+			const from_y = flake.y;
 			this.#feel_air(flake, flake.x, flake.y, delta_s);
 			flake.x += (flake.sway * Math.sin(this.#time * flake.sway_rate + flake.sway_phase) + flake.push_x) * delta_s;
 			flake.y += (flake.speed + flake.push_y) * delta_s;
@@ -945,131 +1114,214 @@ export default class Snow_Background extends HTMLElement {
 			if (flake.x < -5) flake.x = this.#view_width + 5;
 			else if (flake.x > this.#view_width + 5) flake.x = -5;
 
-			const landed = this.#flake_landed(flake);
-			if (landed) this.#deposit_snow(flake.x - this.#ledge.x, Snow_Background.#flake_deposit, Snow_Background.#flake_deposit_reach);
-			if (landed || flake.y > this.#view_height + 5) {
+			const is_gone = this.#land_flake(flake, from_y);
+			if (is_gone || flake.y > this.#view_height + 5) {
 				flake.x = Math.random() * this.#view_width;
 				flake.y = -5;
 				flake.push_x = 0;
 				flake.push_y = 0;
+				flake.has_landed = false;
 			}
 		}
 	}
 
-	// The scene ends at the parent's bottom, so a footer a little below it counts as reached there
-	#flake_landed(flake) {
-		if (!this.#ledge) return false;
-		const ledge_x = flake.x - this.#ledge.x;
-		if (ledge_x < 0 || ledge_x > this.#ledge.width) return false;
-		const surface_y = Math.min(this.#ledge.y - this.#surface_height(ledge_x), this.#view_height);
-		// The upper limit is for flakes already below a footer that sits inside the parent
-		return flake.y >= surface_y && flake.y <= surface_y + Snow_Background.#pile_depth;
+	/*
+		Adds the flake to the pile it has reached, if there is one. Returns true if that ends its way down.
+		On an element inside the scene it doesn't: the flake goes on behind the element, but it only counts once.
+		If it stopped there, it would look as if it didn't snow below a wide element.
+	*/
+	#land_flake(flake, from_y) {
+		// The scene ends at the parent's bottom, so there a flake has reached whatever comes below, like the footer
+		const y = flake.y < this.#view_height ? flake.y : Infinity;
+		const pile = this.#find_landing(flake.x, from_y, y);
+		if (!pile) return false;
+
+		const is_last = pile.bottom >= this.#view_height;
+		if (is_last || !flake.has_landed)
+			this.#deposit_snow(pile, flake.x, Snow_Background.#flake_deposit, Snow_Background.#flake_deposit_reach);
+		flake.has_landed = true;
+
+		return is_last;
 	}
 
-	//// Pile
+	//// Piles
 
-	#column_at(ledge_x) {
-		return Snow_Background.#clamp(Math.round(ledge_x / Snow_Background.#column_width), 0, this.#heights.length - 1);
+	#create_pile(element) {
+		// Random, so the piles in a row of buttons all look different
+		const phases = [];
+		for (let i = 0; i < 4; i++) phases.push(Math.random() * Math.PI * 2);
+
+		return {
+			element: element,
+			phases: phases,
+			// The left end of the snow, at the level of the element's top edge. start is its distance from the element's side.
+			x: 0,
+			y: 0,
+			start: 0,
+			width: 0,
+			// The element's lower end
+			bottom: 0,
+			round_left: false,
+			round_right: false,
+			// 0–1, back to 0 while the element is hidden
+			opacity: 0,
+			// 1 = full size, less on a narrow element
+			scale: 1,
+			ball_radius_max: 0,
+			// What the rest was worked out for: the element's size, and which ends are rounded
+			shape: '',
+			// The height map, one entry per column
+			column_width: 0,
+			settled: [],
+			heights: [],
+			depth_limits: [],
+			edge_scales: []
+		};
 	}
 
-	#column_height(column) {
-		return this.#heights[column] * this.#edge_scales[column];
+	// The wider a pile, the more often it's picked
+	#pick_random_pile() {
+		let total_width = 0;
+		for (const pile of this.#piles) total_width += pile.width;
+
+		let picked_pile = null;
+		let distance = Math.random() * total_width;
+		for (const pile of this.#piles) {
+			picked_pile = pile;
+			distance -= pile.width;
+			if (distance <= 0) break;
+		}
+
+		return picked_pile;
+	}
+
+	/*
+		The pile that something falling from from_y to y has reached, or null. Only from above:
+		what is already lower than an element's top edge falls past it.
+	*/
+	#find_landing(x, from_y, y) {
+		if (y <= from_y) return null;
+
+		let landing_pile = null;
+		let landing_y = y;
+		for (const pile of this.#piles) {
+			// The few pixels are for an element that moves up in the meantime
+			if (x < pile.x || x > pile.x + pile.width || from_y > pile.y + 6) continue;
+
+			const surface_y = this.#surface_y(pile, x);
+			if (surface_y > landing_y) continue;
+
+			landing_pile = pile;
+			landing_y = surface_y;
+		}
+
+		return landing_pile;
+	}
+
+	#column_at(pile, x) {
+		return Snow_Background.#clamp(Math.round((x - pile.x) / pile.column_width), 0, pile.heights.length - 1);
+	}
+
+	#column_height(pile, column) {
+		return pile.heights[column] * pile.edge_scales[column];
 	}
 
 	// Blends the two columns around a position
-	#surface_height(ledge_x) {
-		const last_column = this.#heights.length - 1;
-		const position = Snow_Background.#clamp(ledge_x / Snow_Background.#column_width, 0, last_column);
+	#surface_y(pile, x) {
+		const last_column = pile.heights.length - 1;
+		const position = Snow_Background.#clamp((x - pile.x) / pile.column_width, 0, last_column);
 		const column = Math.min(Math.floor(position), last_column - 1);
 		const share = position - column;
-		return this.#column_height(column) * (1 - share) + this.#column_height(column + 1) * share;
+		return pile.y - this.#column_height(pile, column) * (1 - share) - this.#column_height(pile, column + 1) * share;
 	}
 
-	// What a falling thing meets below it: nothing past a rounded end. At the page's side the snow just goes on.
-	#ground_height(ledge_x) {
-		if (ledge_x < 0 && this.#ledge.round_left) return -Infinity;
-		if (ledge_x > this.#ledge.width && this.#ledge.round_right) return -Infinity;
-		return this.#surface_height(ledge_x);
+	// What a snowball meets below it: nothing past a rounded end. At the page's side the snow just goes on.
+	#ground_y(pile, x) {
+		if (x < pile.x && pile.round_left) return Infinity;
+		if (x > pile.x + pile.width && pile.round_right) return Infinity;
+		return this.#surface_y(pile, x);
 	}
 
 	// Adds a smooth bump. It shrinks as the column nears its limit, so the pile levels off by itself.
-	#deposit_snow(ledge_x, height, reach) {
-		const last_column = this.#column_at(ledge_x + reach);
-		for (let i = this.#column_at(ledge_x - reach); i <= last_column; i++) {
-			const distance = Math.abs(i * Snow_Background.#column_width - ledge_x) / reach;
+	#deposit_snow(pile, x, height, reach) {
+		const last_column = this.#column_at(pile, x + reach);
+		for (let i = this.#column_at(pile, x - reach); i <= last_column; i++) {
+			const distance = Math.abs(pile.x + i * pile.column_width - x) / reach;
 			if (distance >= 1) continue;
-			const room = Math.max(0, 1 - this.#settled[i] / this.#depth_limits[i]);
-			this.#settled[i] += height * room * Math.cos(distance * Math.PI / 2) ** 2;
+			const room = Math.max(0, 1 - pile.settled[i] / pile.depth_limits[i]);
+			pile.settled[i] += height * room * Math.cos(distance * Math.PI / 2) ** 2;
 		}
 	}
 
 	// Where neighbours differ too much, part of the excess moves to the lower one. The total stays the same.
-	#slide_snow() {
-		const max_difference = Snow_Background.#max_slope * Snow_Background.#column_width;
-		for (let i = 0; i < this.#settled.length - 1; i++) {
-			const difference = this.#settled[i] - this.#settled[i + 1];
+	#slide_snow(pile) {
+		const max_difference = Snow_Background.#max_slope * pile.column_width;
+		for (let i = 0; i < pile.settled.length - 1; i++) {
+			const difference = pile.settled[i] - pile.settled[i + 1];
 			const excess = Math.abs(difference) - max_difference;
 			if (excess <= 0) continue;
 			const moved = Math.sign(difference) * excess * 0.25;
-			this.#settled[i] -= moved;
-			this.#settled[i + 1] += moved;
+			pile.settled[i] -= moved;
+			pile.settled[i + 1] += moved;
 		}
 	}
 
-	#settle_snow(delta_s) {
+	#settle_snow(pile, delta_s) {
 		const ease = Math.min(1, delta_s * Snow_Background.#settle_ease);
-		for (let i = 0; i < this.#heights.length; i++)
-			this.#heights[i] += (this.#settled[i] - this.#heights[i]) * ease;
+		for (let i = 0; i < pile.heights.length; i++)
+			pile.heights[i] += (pile.settled[i] - pile.heights[i]) * ease;
 	}
 
 	/*
 		Lowers the snow to the underside of a circle, which is the pointer or a ball it pushes.
 		spray says how much of the removed snow flies off (0–1). Returns the removed area.
 	*/
-	#sweep_snow(ledge_x, height, radius, speed_x, spray) {
-		if (ledge_x < -radius || ledge_x > this.#ledge.width + radius) return 0;
+	#sweep_snow(pile, x, y, radius, speed_x, spray) {
+		if (x < pile.x - radius || x > pile.x + pile.width + radius) return 0;
 
 		const random_between = Snow_Background.#random_between;
-		const last_column = this.#column_at(ledge_x + radius);
+		// How far the circle's center is above the element
+		const height = pile.y - y;
+		const last_column = this.#column_at(pile, x + radius);
 		let swept_area = 0;
-		for (let i = this.#column_at(ledge_x - radius); i <= last_column; i++) {
-			const x = i * Snow_Background.#column_width;
-			const distance = Math.abs(x - ledge_x);
+		for (let i = this.#column_at(pile, x - radius); i <= last_column; i++) {
+			const column_x = pile.x + i * pile.column_width;
+			const distance = Math.abs(column_x - x);
 			if (distance >= radius) continue;
 
 			const half_height = Math.sqrt(radius ** 2 - distance ** 2);
-			// The circle is entirely below the snow, e.g. the pointer is over the footer's text
+			// The circle is entirely below the snow, e.g. the pointer is over the element's text
 			if (height + half_height <= 0) continue;
 
-			const old_height = this.#heights[i];
+			const old_height = pile.heights[i];
 			const remaining = Math.max(Snow_Background.#sweep_leftover, height - half_height);
 			if (remaining >= old_height) continue;
-			this.#heights[i] = remaining;
-			this.#settled[i] = Math.min(this.#settled[i], remaining);
+			pile.heights[i] = remaining;
+			pile.settled[i] = Math.min(pile.settled[i], remaining);
 
 			// The larger the piece cut from this column, the likelier it throws something
-			const area = (old_height - remaining) * Snow_Background.#column_width;
+			const area = (old_height - remaining) * pile.column_width;
 			swept_area += area;
 			if (Math.random() < spray * area / Snow_Background.#area_per_clump) {
 				// Squared: more small ones than large ones
 				const clump_radius = 1.4 + Math.random() ** 2 * 2.2;
 				const clump_speed_x = Snow_Background.#clamp(speed_x * 0.03, -70, 70) + random_between(-25, 25);
-				this.#throw_clump(x, random_between(remaining, old_height), clump_radius, clump_speed_x, random_between(0, 60));
+				this.#throw_clump(column_x, pile.y - random_between(remaining, old_height), clump_radius, clump_speed_x, random_between(-60, 0));
 			}
 			if (Math.random() < spray * area / Snow_Background.#area_per_puff)
-				this.#throw_puff(x, random_between(remaining, old_height));
+				this.#throw_puff(column_x, pile.y - random_between(remaining, old_height));
 		}
 		return swept_area;
 	}
 
 	//// Clumps
 
-	#throw_clump(ledge_x, height, radius, speed_x, speed_y) {
+	#throw_clump(x, y, radius, speed_x, speed_y) {
 		if (this.#clumps.length >= Snow_Background.#max_clumps) return;
 		this.#clumps.push({
 			...Snow_Background.#create_chip(radius),
-			x: ledge_x,
-			y: height,
+			x: x,
+			y: y,
 			speed_x: speed_x,
 			speed_y: speed_y
 		});
@@ -1078,14 +1330,15 @@ export default class Snow_Background extends HTMLElement {
 	#move_clumps(delta_s) {
 		const flying = [];
 		for (const clump of this.#clumps) {
-			clump.speed_y -= Snow_Background.#fall_gravity(clump.radius) * delta_s;
+			const from_y = clump.y;
+			clump.speed_y += Snow_Background.#fall_gravity(clump.radius) * delta_s;
 			clump.x += clump.speed_x * delta_s;
 			clump.y += clump.speed_y * delta_s;
 			clump.angle += clump.spin * delta_s;
 
-			if (clump.speed_y <= 0 && clump.y <= this.#ground_height(clump.x)) this.#deposit_snow(clump.x, clump.radius * 0.6, clump.radius * 7);
-			// Past the footer's end it's gone once it has fallen by the footer's height
-			else if (clump.y > -this.#ledge.depth) flying.push(clump);
+			const pile = this.#find_landing(clump.x, from_y, clump.y);
+			if (pile) this.#deposit_snow(pile, clump.x, clump.radius * 0.6, clump.radius * 7);
+			else if (clump.y < this.#floor_y) flying.push(clump);
 		}
 		this.#clumps = flying;
 	}
@@ -1093,10 +1346,10 @@ export default class Snow_Background extends HTMLElement {
 	//// Snowballs
 
 	// Pushed snow sticks to the ball at the pointer. Without one it collects until it's enough for a new ball.
-	#gather_snow(area) {
+	#gather_snow(pile, area) {
 		const held_ball = this.#find_held_ball();
 		if (held_ball) {
-			this.#grow_ball(held_ball, area);
+			this.#grow_ball(held_ball, area, pile.ball_radius_max);
 			return;
 		}
 
@@ -1104,17 +1357,19 @@ export default class Snow_Background extends HTMLElement {
 		const is_enough = this.#loose_snow >= Math.PI * Snow_Background.#ball_radius_min ** 2;
 		if (!is_enough || this.#balls.length >= Snow_Background.#max_balls) return;
 		this.#loose_snow = 0;
-		this.#balls.push(this.#create_ball(this.#pointer.x - this.#ledge.x, this.#pointer.speed_x));
+		this.#balls.push(this.#create_ball(pile, this.#pointer.x, this.#pointer.speed_x));
 	}
 
-	#create_ball(ledge_x, speed_x) {
+	#create_ball(pile, x, speed_x) {
 		const radius = Snow_Background.#ball_radius_min;
 		// How far each of the outline's points is from the center, 1 = one radius. See #trace_ball()
 		const outline = [];
 		for (let i = 0; i < 8; i++) outline.push(Snow_Background.#random_between(1, 1.18));
 		return {
-			x: ledge_x,
-			y: this.#surface_height(ledge_x) + radius,
+			// The one below it, null while there's none
+			pile: pile,
+			x: x,
+			y: this.#surface_y(pile, x) - radius,
 			radius: radius,
 			speed_x: speed_x,
 			speed_y: 0,
@@ -1124,12 +1379,13 @@ export default class Snow_Background extends HTMLElement {
 		};
 	}
 
-	#grow_ball(ball, area) {
-		ball.radius = Math.min(Snow_Background.#ball_radius_max, Math.sqrt(ball.radius ** 2 + area / Math.PI));
+	// Snow from a narrow pile only makes small balls, but it doesn't make a larger one shrink
+	#grow_ball(ball, area, largest_radius) {
+		ball.radius = Math.max(ball.radius, Math.min(largest_radius, Math.sqrt(ball.radius ** 2 + area / Math.PI)));
 	}
 
 	#pointer_distance(ball) {
-		return Math.hypot(this.#pointer.x - this.#ledge.x - ball.x, this.#ledge.y - this.#pointer.y - ball.y);
+		return Math.hypot(this.#pointer.x - ball.x, this.#pointer.y - ball.y);
 	}
 
 	// The pointer moves one ball at a time, the nearest within reach
@@ -1149,16 +1405,16 @@ export default class Snow_Background extends HTMLElement {
 	#move_balls(delta_s) {
 		const held_ball = this.#find_held_ball();
 		const reach = Snow_Background.#ball_reach;
-		const ledge = this.#ledge;
+		const area = this.#pile_area;
 		const kept = [];
 		for (const ball of this.#balls) {
 			// 1 = follows the pointer fully. Fades to 0 over the outer part of the reach.
 			const grip = ball === held_ball ? Math.min(1, (reach - this.#pointer_distance(ball)) / (reach * 0.4)) : 0;
 			this.#roll_ball(ball, grip, delta_s);
-			this.#melt_ball(ball, delta_s);
+			if (ball.pile) this.#melt_ball(ball, delta_s);
 
-			// Gone once it has rolled off the page, fallen by the footer's height or melted
-			const is_on_page = ball.x > ledge.page_left - ball.radius && ball.x < ledge.page_right + ball.radius && ball.y > -ledge.depth - ball.radius;
+			// Gone once it has rolled off the page, fallen past its end, melted or burst
+			const is_on_page = ball.x > area.left - ball.radius && ball.x < area.left + area.width + ball.radius && ball.y < this.#floor_y + ball.radius;
 			if (is_on_page && ball.radius > 1) kept.push(ball);
 		}
 		this.#balls = kept;
@@ -1174,19 +1430,27 @@ export default class Snow_Background extends HTMLElement {
 
 		// Close to the pointer it cuts through the snow in its way. By itself it rolls over it.
 		if (grip === 1 && ball.x !== from_x) {
-			const swept_area = this.#sweep_snow(ball.x, ball.y, ball.radius, ball.speed_x, Snow_Background.#spray_min);
-			this.#grow_ball(ball, Snow_Background.#sticking_area(swept_area, ball.x - from_x));
+			for (const pile of this.#piles) {
+				const swept_area = this.#sweep_snow(pile, ball.x, ball.y, ball.radius, ball.speed_x, Snow_Background.#spray_min);
+				this.#grow_ball(ball, Snow_Background.#sticking_area(swept_area, ball.x - from_x), pile.ball_radius_max);
+			}
 		}
 
 		const footing = this.#find_footing(ball);
-		if (ball.y > footing.height) {
-			ball.speed_y -= Snow_Background.#fall_gravity(ball.radius) * delta_s;
-			ball.y = Math.max(footing.height, ball.y + ball.speed_y * delta_s);
+		ball.pile = footing.pile;
+		if (ball.y < footing.y) {
+			ball.speed_y += Snow_Background.#fall_gravity(ball.radius) * delta_s;
+			ball.y = Math.min(footing.y, ball.y + ball.speed_y * delta_s);
+			if (ball.y < footing.y) return;
+
+			// It landed. After a long fall it breaks.
+			if (ball.speed_y > Snow_Background.#ball_burst_speed) this.#burst_ball(ball, ball.speed_x);
+			ball.speed_y = 0;
 			return;
 		}
 
 		// Eases up, so a steep bank doesn't make it jump
-		ball.y += (footing.height - ball.y) * Math.min(1, delta_s * 20);
+		ball.y += (footing.y - ball.y) * Math.min(1, delta_s * 20);
 		ball.speed_y = 0;
 		ball.speed_x -= footing.tilt * Snow_Background.#ball_slope_pull * delta_s;
 		ball.speed_x *= Math.exp(-(1 - grip) * delta_s / Snow_Background.#ball_roll_seconds);
@@ -1202,28 +1466,35 @@ export default class Snow_Background extends HTMLElement {
 	#find_footing(ball) {
 		const column_width = Snow_Background.#column_width;
 		const reach = Math.floor(ball.radius / column_width);
-		const footing = { height: -Infinity, tilt: 0 };
-		for (let i = -reach; i <= reach; i++) {
-			const offset = i * column_width;
-			const height = this.#ground_height(ball.x + offset) + Math.sqrt(ball.radius ** 2 - offset ** 2);
-			if (height <= footing.height) continue;
-			footing.height = height;
-			footing.tilt = offset / ball.radius;
+		const footing = {pile: null, y: Infinity, tilt: 0};
+		for (const pile of this.#piles) {
+			// Once its center is below an element's edge, it falls past it. Until then it can bridge a gap.
+			if (ball.y > pile.y || ball.x + ball.radius < pile.x || ball.x - ball.radius > pile.x + pile.width) continue;
+
+			for (let i = -reach; i <= reach; i++) {
+				const offset = i * column_width;
+				const y = this.#ground_y(pile, ball.x + offset) - Math.sqrt(ball.radius ** 2 - offset ** 2);
+				if (y >= footing.y) continue;
+				footing.pile = pile;
+				footing.y = y;
+				footing.tilt = offset / ball.radius;
+			}
 		}
 		return footing;
 	}
 
 	// Every column the ball has passed since the last frame loses a thin layer to it
 	#pick_up_snow(ball, from_x) {
-		const last_column = this.#column_at(Math.max(from_x, ball.x));
+		const pile = ball.pile;
+		const last_column = this.#column_at(pile, Math.max(from_x, ball.x));
 		let area = 0;
-		for (let i = this.#column_at(Math.min(from_x, ball.x)); i < last_column; i++) {
-			const layer = Snow_Background.#clamp(this.#heights[i] - Snow_Background.#sweep_leftover, 0, Snow_Background.#ball_layer);
-			this.#heights[i] -= layer;
-			this.#settled[i] = Math.min(this.#settled[i], this.#heights[i]);
-			area += layer * Snow_Background.#column_width;
+		for (let i = this.#column_at(pile, Math.min(from_x, ball.x)); i < last_column; i++) {
+			const layer = Snow_Background.#clamp(pile.heights[i] - Snow_Background.#sweep_leftover, 0, Snow_Background.#ball_layer);
+			pile.heights[i] -= layer;
+			pile.settled[i] = Math.min(pile.settled[i], pile.heights[i]);
+			area += layer * pile.column_width;
 		}
-		this.#grow_ball(ball, area * Snow_Background.#ball_gain);
+		this.#grow_ball(ball, area * Snow_Background.#ball_gain, pile.ball_radius_max);
 	}
 
 	#melt_ball(ball, delta_s) {
@@ -1234,7 +1505,7 @@ export default class Snow_Background extends HTMLElement {
 		const lost_area = Math.PI * (ball.radius ** 2 - radius ** 2);
 		// The area under #deposit_snow()'s bump is its height times its reach
 		const reach = ball.radius + 10;
-		this.#deposit_snow(ball.x, lost_area / reach, reach);
+		this.#deposit_snow(ball.pile, ball.x, lost_area / reach, reach);
 		ball.radius = radius;
 	}
 
@@ -1257,7 +1528,7 @@ export default class Snow_Background extends HTMLElement {
 					this.#burst_ball(second, speed_x);
 				} else {
 					first.speed_x = speed_x;
-					this.#grow_ball(first, second_area);
+					this.#grow_ball(first, second_area, Snow_Background.#ball_radius_max);
 				}
 				return;
 			}
@@ -1273,20 +1544,22 @@ export default class Snow_Background extends HTMLElement {
 			const out_speed = random_between(20, 90);
 			const x = ball.x + Math.cos(angle) * distance;
 			const y = ball.y + Math.sin(angle) * distance;
-			this.#throw_clump(x, y, random_between(1.5, 5.5), speed_x * 0.2 + Math.cos(angle) * out_speed, 40 + Math.sin(angle) * out_speed);
+			this.#throw_clump(x, y, random_between(1.5, 5.5), speed_x * 0.2 + Math.cos(angle) * out_speed, Math.sin(angle) * out_speed - 40);
 		}
 		this.#throw_puff(ball.x, ball.y);
+		// Nothing of it is left, so #move_balls() drops it
+		ball.radius = 0;
 	}
 
 	//// Powder
 
-	#throw_powder(ledge_x, height, drift_x, speed_y) {
+	#throw_powder(x, y, drift_x, speed_y) {
 		if (this.#powder.length >= Snow_Background.#max_powder) return;
 		const random_between = Snow_Background.#random_between;
 		this.#powder.push({
 			...Snow_Background.#create_chip(random_between(0.7, 1.7)),
-			x: ledge_x,
-			y: height + random_between(0, 3),
+			x: x,
+			y: y - random_between(0, 3),
 			drift_x: drift_x * random_between(0.6, 1.4),
 			speed_y: speed_y,
 			push_x: 0,
@@ -1297,44 +1570,47 @@ export default class Snow_Background extends HTMLElement {
 	}
 
 	// Swept powder comes off in small groups, with gaps between them
-	#throw_puff(ledge_x, height) {
+	#throw_puff(x, y) {
 		const random_between = Snow_Background.#random_between;
-		const speed_y = random_between(5, 35);
+		const speed_y = random_between(-35, -5);
 		const grain_count = Math.ceil(Math.random() * Snow_Background.#puff_size);
 		for (let i = 0; i < grain_count; i++)
-			this.#throw_powder(ledge_x + random_between(-9, 9), height + random_between(0, 8), random_between(-10, 10), speed_y + random_between(-5, 5));
+			this.#throw_powder(x + random_between(-9, 9), y - random_between(0, 8), random_between(-10, 10), speed_y + random_between(-5, 5));
 	}
 
 	#blow_powder(delta_s) {
-		// Gusts: every few seconds one high spot of the pile gives off a trail of powder
+		// Gusts: every few seconds one high spot of a pile gives off a trail of powder
 		this.#gust_countdown -= delta_s;
 		if (this.#gust_countdown < -Snow_Background.#gust_seconds) {
 			this.#gust_countdown = Snow_Background.#random_between(Snow_Background.#gust_gap_min, Snow_Background.#gust_gap_max);
-			this.#gust_x = null;
+			this.#gust_spot = null;
 		} else if (this.#gust_countdown < 0) {
-			this.#gust_x ??= this.#find_high_spot();
+			// A new one for every gust, or when the element is gone
+			if (!this.#piles.includes(this.#gust_spot?.pile)) this.#gust_spot = this.#find_high_spot();
 			if (Math.random() < Snow_Background.#gust_powder * delta_s) {
-				const x = this.#gust_x + Snow_Background.#random_between(-12, 12);
-				this.#throw_powder(x, this.#surface_height(x), Snow_Background.#gust_speed, Snow_Background.#random_between(0, 12));
+				const x = this.#gust_spot.x + Snow_Background.#random_between(-12, 12);
+				this.#throw_powder(x, this.#surface_y(this.#gust_spot.pile, x), Snow_Background.#gust_speed, Snow_Background.#random_between(-12, 0));
 			}
 		}
 
 		// The pointer's wind: test one random spot per frame, and lift some powder if it's windy there
 		if (!this.#air_moving) return;
-		const x = Math.random() * this.#ledge.width;
-		const height = this.#surface_height(x);
-		const wind = this.#sample_air(this.#air_x, this.#ledge.x + x, this.#ledge.y - height);
-		if (Math.abs(wind) > Snow_Background.#powder_lift_wind) this.#throw_powder(x, height, 0, Snow_Background.#random_between(5, 25));
+		const pile = this.#pick_random_pile();
+		const x = pile.x + Math.random() * pile.width;
+		const y = this.#surface_y(pile, x);
+		const wind = this.#sample_air(this.#air_x, x, y);
+		if (Math.abs(wind) > Snow_Background.#powder_lift_wind) this.#throw_powder(x, y, 0, Snow_Background.#random_between(-25, -5));
 	}
 
 	// The highest of a few random spots, so it varies between gusts
 	#find_high_spot() {
-		let best_x = 0;
+		const pile = this.#pick_random_pile();
+		let best_x = pile.x;
 		for (let i = 0; i < 6; i++) {
-			const x = Math.random() * this.#ledge.width;
-			if (this.#surface_height(x) > this.#surface_height(best_x)) best_x = x;
+			const x = pile.x + Math.random() * pile.width;
+			if (this.#surface_y(pile, x) < this.#surface_y(pile, best_x)) best_x = x;
 		}
-		return best_x;
+		return {pile: pile, x: best_x};
 	}
 
 	#move_powder(delta_s) {
@@ -1343,11 +1619,10 @@ export default class Snow_Background extends HTMLElement {
 			grain.age += delta_s;
 			if (grain.age >= grain.life) continue;
 
-			this.#feel_air(grain, this.#ledge.x + grain.x, this.#ledge.y - grain.y, delta_s);
-			grain.speed_y -= Snow_Background.#powder_gravity * delta_s;
+			this.#feel_air(grain, grain.x, grain.y, delta_s);
+			grain.speed_y += Snow_Background.#powder_gravity * delta_s;
 			grain.x += (grain.drift_x + grain.push_x) * delta_s;
-			// Minus, because the air's y points down and the pile's points up
-			grain.y += (grain.speed_y - grain.push_y) * delta_s;
+			grain.y += (grain.speed_y + grain.push_y) * delta_s;
 			grain.angle += grain.spin * delta_s;
 			floating.push(grain);
 		}
@@ -1369,7 +1644,7 @@ export default class Snow_Background extends HTMLElement {
 		const pine_count = Math.round(this.#view_width / Snow_Background.#pixels_per_pine * 2);
 		for (let i = 0; i < pine_count; i++) {
 			const x = Math.random() * this.#view_width;
-			if (Math.random() > 0.5 + 0.5 * Math.sin(x / 130 + this.#pile_phases[2])) continue;
+			if (Math.random() > 0.5 + 0.5 * Math.sin(x / 130 + this.#grove_phase)) continue;
 			this.#pines.push({ x: x, height: random_between(14, 34) });
 		}
 	}
@@ -1384,7 +1659,7 @@ export default class Snow_Background extends HTMLElement {
 			this.#draw_scene();
 		}
 		this.#draw_flakes();
-		if (this.#ledge) this.#draw_pile();
+		if (this.#piles.length > 0) this.#draw_piles();
 	}
 
 	#blend_palette() {
@@ -1451,78 +1726,97 @@ export default class Snow_Background extends HTMLElement {
 		}
 	}
 
-	#draw_pile() {
+	#draw_piles() {
 		const context = this.#pile_context;
-		const ledge = this.#ledge;
-		const headroom = Snow_Background.#pile_headroom;
-		context.clearRect(ledge.page_left, -headroom, ledge.page_right - ledge.page_left, headroom + ledge.depth);
-
-		// Faint shadow of the lip on the footer
+		const area = this.#pile_area;
+		context.clearRect(0, 0, area.width, area.height);
 		context.save();
-		context.translate(0, 2);
-		this.#trace_pile();
-		context.fillStyle = "rgba(20, 30, 60, 0.14)";
-		context.fill();
-		context.restore();
+		// Puts 0, 0 at the parent's corner
+		context.translate(-area.left, -area.top);
 
-		const shading = context.createLinearGradient(0, -Snow_Background.#pile_depth, 0, Snow_Background.#pile_lip);
-		shading.addColorStop(0.6, this.#palette.snow);
-		shading.addColorStop(1, this.#palette.snow_shade);
-		this.#trace_pile();
-		context.fillStyle = shading;
-		context.fill();
-
+		for (const pile of this.#piles) this.#draw_pile(pile);
 		for (const ball of this.#balls) this.#draw_ball(ball);
 
 		context.fillStyle = this.#palette.snow;
 		context.beginPath();
-		for (const clump of this.#clumps) Snow_Background.#add_chip(context, clump, clump.x, -clump.y);
+		for (const clump of this.#clumps) Snow_Background.#add_chip(context, clump, clump.x, clump.y);
 		context.fill();
 
 		// Each grain fades on its own, so each needs its own fill
 		for (const grain of this.#powder) {
 			context.globalAlpha = 1 - grain.age / grain.life;
 			context.beginPath();
-			Snow_Background.#add_chip(context, grain, grain.x, -grain.y);
+			Snow_Background.#add_chip(context, grain, grain.x, grain.y);
 			context.fill();
 		}
-		context.globalAlpha = 1;
+		context.restore();
+	}
+
+	#draw_pile(pile) {
+		const context = this.#pile_context;
+		context.save();
+		context.globalAlpha = pile.opacity;
+		// Puts 0, 0 at the left end of the snow, at the level of the element's top edge
+		context.translate(pile.x, pile.y);
+
+		// Faint shadow of the lip, only on the element itself
+		const inset = Math.max(0, -pile.start) + 1;
+		context.save();
+		context.beginPath();
+		context.rect(inset, 0, pile.width - inset * 2, Snow_Background.#pile_lip * 2);
+		context.clip();
+		context.translate(0, 2);
+		this.#trace_pile(pile);
+		context.fillStyle = "rgba(20, 30, 60, 0.14)";
+		context.fill();
+		context.restore();
+
+		const shading = context.createLinearGradient(0, -Snow_Background.#pile_depth * pile.scale, 0, Snow_Background.#pile_lip);
+		shading.addColorStop(0.6, this.#palette.snow);
+		shading.addColorStop(1, this.#palette.snow_shade);
+		this.#trace_pile(pile);
+		context.fillStyle = shading;
+		context.fill();
+		context.restore();
 	}
 
 	// Left to right along the surface, then back along the wavy lip
-	#trace_pile() {
+	#trace_pile(pile) {
 		const context = this.#pile_context;
-		const column_width = Snow_Background.#column_width;
-		const last_column = this.#heights.length - 1;
+		const last_column = pile.heights.length - 1;
 
 		context.beginPath();
-		context.moveTo(0, this.#lip_depth(0));
-		context.lineTo(0, -this.#column_height(0));
+		context.moveTo(0, this.#lip_depth(pile, 0));
+		// At the page's edge the snow is cut off. A rounded end goes straight up from the lip and curves over.
+		if (!pile.round_left) context.lineTo(0, -this.#column_height(pile, 0));
+
 		// Curving through the midpoints rounds off the corners between columns
-		for (let i = 1; i < last_column; i++) {
-			const x = i * column_width;
-			const middle_height = (this.#column_height(i) + this.#column_height(i + 1)) / 2;
-			context.quadraticCurveTo(x, -this.#column_height(i), x + column_width / 2, -middle_height);
+		for (let i = 1; i < last_column - 1; i++) {
+			const x = i * pile.column_width;
+			const middle_height = (this.#column_height(pile, i) + this.#column_height(pile, i + 1)) / 2;
+			context.quadraticCurveTo(i === 1 && pile.round_left ? 0 : x, -this.#column_height(pile, i), x + pile.column_width / 2, -middle_height);
 		}
-		context.lineTo(this.#ledge.width, -this.#column_height(last_column));
-		for (let i = last_column; i >= 0; i--) {
-			const x = Math.min(i * column_width, this.#ledge.width);
-			context.lineTo(x, this.#lip_depth(x));
-		}
+
+		const last_height = this.#column_height(pile, last_column - 1);
+		if (pile.round_right) context.quadraticCurveTo(pile.width, -last_height, pile.width, this.#lip_depth(pile, last_column));
+		else context.quadraticCurveTo(pile.width - pile.column_width, -last_height, pile.width, -this.#column_height(pile, last_column));
+
+		for (let i = last_column; i >= 0; i--) context.lineTo(i * pile.column_width, this.#lip_depth(pile, i));
 		context.closePath();
 	}
 
-	// How far the snow hangs over the footer. Thin snow barely hangs.
-	#lip_depth(ledge_x) {
-		const phases = this.#pile_phases;
-		const wave = 3.6 + 1.7 * Math.sin(ledge_x / 47 + phases[2]) + 1.2 * Math.sin(ledge_x / 21 + phases[3]);
-		return wave * Math.min(1, this.#heights[this.#column_at(ledge_x)] / 10);
+	// How far the snow hangs over the element. Thin snow barely hangs, and neither do the rounded ends.
+	#lip_depth(pile, column) {
+		const x = column * pile.column_width;
+		const wave = 3.6 + 1.7 * Math.sin(x / 47 + pile.phases[2]) + 1.2 * Math.sin(x / 21 + pile.phases[3]);
+		return wave * Math.min(1, pile.heights[column] / 10) * (0.4 + 0.6 * pile.edge_scales[column]);
 	}
 
 	#draw_ball(ball) {
 		const context = this.#pile_context;
 		// A little lower than it is, so in deep snow it looks pressed in instead of balancing on top
-		const center_y = Math.min(ball.radius, this.#surface_height(ball.x)) * 0.2 - ball.y;
+		const snow_height = ball.pile ? ball.pile.y - this.#surface_y(ball.pile, ball.x) : 0;
+		const center_y = ball.y + Math.min(ball.radius, snow_height) * 0.2;
 		// Lit from above, so the shading doesn't turn with the ball
 		const shading = context.createLinearGradient(0, center_y - ball.radius, 0, center_y + ball.radius);
 		shading.addColorStop(0.5, this.#palette.snow);
