@@ -47,16 +47,20 @@
 		- heights is what gets drawn. It eases toward settled, so bumps grow instead of popping in.
 		- The pointer is a circle that carves both. Part of what it removes flies off: clumps, which fall and
 			add a little snow back where they land, and powder, which floats on the wind and fades.
-		- A narrow element, like a button, gets a smaller version of it all: scale says how small.
+		- A narrow element, like a button, gets a smaller pile: scale says how small. The pointer's circle is
+			the same everywhere.
 
 	How a snowball works:
 		- Slow sideways pushes collect loose snow at the pointer. Once there's enough, it becomes a ball.
-		- Close to the pointer the ball takes over its speed. Without the pointer it rolls out by itself.
+		- The pointer pushes a ball as soon as it touches it, and only then. #push_ball() takes the ball to its
+			place right in front of the pointer. When the pointer turns around, lifts off or gets too far ahead,
+			the ball rolls out by itself.
 		- It's a circle lying on the height map. #find_footing() finds how low it can lie and where it touches:
 			touching the snow with its left side means that the ground rises there, so it rolls to the right.
 		- It takes a thin layer of the snow it rolls over along. That adds to its area, not to its radius,
 			so a large ball grows slower than a small one.
-		- Two balls that meet merge, or burst into clumps if they were fast.
+		- Snow that's higher than its underside is in its way, #plow_snow() clears that.
+		- Two balls that meet push each other. A much smaller one becomes part of the larger one.
 		- One that lies still for a while breaks: clumps fly off both sides and the rest sinks into a wide pile.
 			The larger it is for its pile, the sooner that happens.
 		- It rolls over gaps that are smaller than itself, like those between buttons. Past the end of a pile it
@@ -118,10 +122,9 @@ export default class Desert_Snow extends HTMLElement {
 	static #gust_powder = 8; // grains per second
 
 	// Pointer
-	static #pointer_rest_ms = 60; // without an event for this long, it counts as standing still
 	static #pointer_gap_ms = 100; // after this long, the next event starts a new movement
-	static #hand_reach = 40; // pixels above the snow where the cursor becomes a hand
-	static #sweep_radius = 18; // pixels around the pointer
+	static #hand_radius = 12; // pixels around the pointer, what this circle touches gets swept or pushed
+	static #hand_reach = 20; // pixels above the snow where the cursor becomes a hand
 	static #sweep_leftover = 1; // pixels of snow that stick to the element
 	static #spray_speed = 900; // pixels per second, slower pushes roll snowballs
 	static #spray_min = 0.25; // share of the full spray that slow pushes still throw (0–1)
@@ -139,12 +142,16 @@ export default class Desert_Snow extends HTMLElement {
 	static #ball_width_share = 0.1; // of the pile's width, the largest radius on a narrow pile
 	static #ball_layer = 2.8; // pixels, however deep the snow is, a ball only takes this much of it along
 	static #ball_gain = 1.6; // how much it grows for every pixel it takes, above 1 so thin snow is worth rolling too
-	static #ball_reach = 90; // pixels from the pointer where a ball stops feeling it
-	static #ball_lag = 0.1; // seconds a ball takes to follow the pointer
+	static #push_gap = 3; // pixels between the pointer and the ball it pushes
+	static #push_lag = 0.08; // seconds a ball takes to follow the pointer
+	static #push_reach = 100; // pixels the pointer can get ahead of the ball before it loses it
+	static #push_turn = 4; // pixels back that count as turning around, less is just an unsteady hand
 	static #ball_roll_seconds = 0.7; // how long a ball keeps rolling without the pointer
 	static #ball_slope_pull = 500; // pixels per second squared, downhill
-	static #ball_burst_speed = 350; // pixels per second, balls that meet slower than this merge, and fall without breaking
+	static #ball_climb = 0.3; // pixels up or down for every pixel it rolls through deep snow
+	static #ball_burst_speed = 350; // pixels per second, a ball that falls faster than this bursts when it lands
 	static #ball_burst_area = 60; // pixels of a bursting ball that become one clump
+	static #ball_merge_ratio = 0.5; // a ball with less than this share of another one's radius becomes part of it
 	static #ball_rest_seconds = 2.5; // how long the largest ball on a pile lies still before it breaks, smaller ones hold longer
 	static #ball_sink_ease = 10; // how quickly a broken ball sinks into the pile
 	static #ball_pile_reach = 3.5; // how far the pile it leaves reaches to each side, in radii of the ball
@@ -343,7 +350,7 @@ export default class Desert_Snow extends HTMLElement {
 
 	// Of the snow in the way, only a thin layer sticks to a ball. distance is how far the snow was pushed.
 	static #sticking_area(taken_area, distance) {
-		return Math.min(taken_area, Math.abs(distance) * Desert_Snow.#ball_layer) * Desert_Snow.#ball_gain;
+		return Math.min(taken_area * Desert_Snow.#ball_gain, Math.abs(distance) * Desert_Snow.#ball_layer);
 	}
 
 	// What every flake, clump and grain looks like: two lobes of different size
@@ -404,6 +411,12 @@ export default class Desert_Snow extends HTMLElement {
 	#balls = [];
 	// Snow the pointer has pushed together but that isn't enough for a ball yet, as an area in pixels
 	#loose_snow = 0;
+	/*
+		The ball that the pointer pushes: { ball, side, x, lead }, null while there's none. side is 1 for a push to the
+		right and -1 for one to the left, x is how far the pointer got that way. lead is how far the ball should be in
+		front of it, see #push_ball().
+	*/
+	#push = null;
 
 	// Wind speed at every grid point, row after row. The scratch arrays are only used inside #move_air().
 	#air_columns = 0;
@@ -431,7 +444,7 @@ export default class Desert_Snow extends HTMLElement {
 	// Where it blows: { pile, x }
 	#gust_spot = null;
 
-	// { x, y, time, speed_x }, relative to the parent. null while there's none, e.g. outside the window.
+	// { x, y, time }, relative to the parent. null while there's none, e.g. outside the window.
 	#pointer = null;
 	// { client_x, client_y, time } of the latest event, until the loop gets to it
 	#next_pointer = null;
@@ -809,7 +822,7 @@ export default class Desert_Snow extends HTMLElement {
 		this.#day_amount += Desert_Snow.#clamp(this.#day_target - this.#day_amount, -day_step, day_step);
 
 		this.#update_piles();
-		this.#follow_pointer(time_ms);
+		this.#follow_pointer();
 		this.#shift_dunes(delta_s);
 		this.#move_air(delta_s);
 		this.#move_flakes(delta_s);
@@ -889,26 +902,22 @@ export default class Desert_Snow extends HTMLElement {
 	#handle_pointer_leave = () => {
 		this.#next_pointer = null;
 		this.#pointer = null;
+		this.#push = null;
 	};
 
 	//// Pointer
 
 	// Walks along the whole line since the last frame, because a fast pointer skips pixels
-	#follow_pointer(time_ms) {
+	#follow_pointer() {
 		const next_pointer = this.#next_pointer;
 		this.#next_pointer = null;
-		if (!next_pointer) {
-			// While it moves, some frames can still come without an event
-			if (this.#pointer && time_ms - this.#pointer.time > Desert_Snow.#pointer_rest_ms) this.#pointer.speed_x = 0;
-			return;
-		}
+		if (!next_pointer) return;
 
 		const from = this.#pointer;
 		const pointer = {
 			x: next_pointer.client_x - this.#parent_left,
 			y: next_pointer.client_y - this.#parent_top,
-			time: next_pointer.time,
-			speed_x: 0
+			time: next_pointer.time
 		};
 		this.#pointer = pointer;
 		if (!from || pointer.time - from.time > Desert_Snow.#pointer_gap_ms) {
@@ -922,12 +931,15 @@ export default class Desert_Snow extends HTMLElement {
 		// Some browsers round the times, so two events can seem to happen at once
 		const elapsed_s = Math.max(4, pointer.time - from.time) / 1000;
 		const speed = distance / elapsed_s;
-		pointer.speed_x = distance_x / elapsed_s;
+		const speed_x = distance_x / elapsed_s;
+
+		// 1 = to the right, -1 = to the left, 0 = up or down
+		const side = Math.abs(distance_x) >= Math.abs(distance_y) ? Math.sign(distance_x) : 0;
 
 		// Sideways and not too fast, the snow rolls together. Otherwise it just sprays.
-		const is_push = speed < Desert_Snow.#spray_speed && Math.abs(distance_x) >= Math.abs(distance_y);
+		const is_push = side !== 0 && speed < Desert_Snow.#spray_speed;
 		const spray = is_push ? Math.max(Desert_Snow.#spray_min, speed / Desert_Snow.#spray_speed) : 1;
-		const step_count = Math.ceil(distance / (Desert_Snow.#sweep_radius / 2)) || 1;
+		const step_count = Math.ceil(distance / (Desert_Snow.#hand_radius / 2)) || 1;
 		let swept_area = 0;
 		let swept_pile = null;
 		for (let i = 1; i <= step_count; i++) {
@@ -935,16 +947,68 @@ export default class Desert_Snow extends HTMLElement {
 			const y = from.y + distance_y * i / step_count;
 			this.#stir_air(x, y, distance_x / step_count, distance_y / step_count);
 
+			// While the pointer pushes a ball, only the ball touches the snow
+			this.#update_push(x, y, side);
+			if (this.#push) continue;
+
 			for (const pile of this.#piles) {
-				// Smaller for a small pile, otherwise pointing at the middle of a button would already clear its snow
-				const area = this.#sweep_snow(pile, x, y, Desert_Snow.#sweep_radius * pile.scale, pointer.speed_x, spray);
+				if (this.#is_on_element(pile, y)) continue;
+
+				const area = this.#sweep_snow(pile, x, y, Desert_Snow.#hand_radius, speed_x, spray);
 				if (area === 0) continue;
 
 				swept_area += area;
 				swept_pile = pile;
 			}
 		}
-		if (is_push && swept_pile) this.#gather_snow(swept_pile, Desert_Snow.#sticking_area(swept_area, distance_x));
+
+		if (is_push && swept_pile && !this.#push)
+			this.#gather_snow(swept_pile, Desert_Snow.#sticking_area(swept_area, distance_x), side, speed_x);
+	}
+
+	// A ball that's in the pointer's way gets pushed as soon as the pointer touches it
+	#update_push(x, y, side) {
+		if (this.#push && !this.#continue_push(x, y)) this.#push = null;
+		if (this.#push || side === 0) return;
+
+		for (const ball of this.#balls) {
+			// How far the ball is ahead. One that the pointer is about to leave behind isn't in its way.
+			const lead = (ball.x - x) * side;
+			if (lead < -ball.radius / 2 || lead > ball.radius + Desert_Snow.#push_gap) continue;
+			if (!this.#is_touching(ball, x, y)) continue;
+
+			this.#push = {ball: ball, side: side, x: x, lead: lead};
+			return;
+		}
+	}
+
+	// Returns false if the pointer lets go of its ball at x, y: it turned around, lifted off or got too far ahead
+	#continue_push(x, y) {
+		const {ball, side} = this.#push;
+		const progress = (x - this.#push.x) * side;
+		if (progress > 0) {
+			this.#push.x = x;
+			this.#push.lead += progress;
+		}
+
+		// A small ball is as easy to keep as one of the hand's size
+		const reach_y = Math.max(ball.radius, Desert_Snow.#hand_radius) + Desert_Snow.#hand_radius;
+		const has_turned = progress < -Desert_Snow.#push_turn;
+		const has_lifted = Math.abs(y - ball.y) > reach_y;
+		const is_too_far = (x - ball.x) * side > Desert_Snow.#push_reach;
+
+		return !has_turned && !has_lifted && !is_too_far;
+	}
+
+	#is_touching(ball, x, y) {
+		if (!ball.pile || ball.sunk > 0 || this.#is_on_element(ball.pile, y)) return false;
+
+		return Math.hypot(ball.x - x, ball.y - y) <= ball.radius + Desert_Snow.#hand_radius;
+	}
+
+	// Pointing at an element leaves the snow on it alone, except right at its edge
+	#is_on_element(pile, y) {
+		return y > pile.y + Desert_Snow.#hand_radius / 2;
 	}
 
 	// An open hand hints that the snow can be played with
@@ -962,13 +1026,16 @@ export default class Desert_Snow extends HTMLElement {
 		if (!this.#pointer || this.#piles.length === 0) return false;
 
 		const {x, y} = this.#pointer;
-		const held_ball = this.#find_held_ball();
-		if (held_ball?.pile && y <= held_ball.pile.y) return true;
+
+		// On the element itself the cursor stays as it is
+		for (const ball of this.#balls) {
+			if (!ball.pile || y > ball.pile.y) continue;
+			if (ball === this.#push?.ball || this.#is_touching(ball, x, y)) return true;
+		}
 
 		for (const pile of this.#piles) {
-			// On the element itself the cursor stays as it is
 			if (x < pile.x || x > pile.x + pile.width || y > pile.y) continue;
-			if (y > this.#surface_y(pile, x) - Desert_Snow.#hand_reach * pile.scale) return true;
+			if (y > this.#surface_y(pile, x) - Desert_Snow.#hand_reach) return true;
 		}
 
 		return false;
@@ -1295,7 +1362,7 @@ export default class Desert_Snow extends HTMLElement {
 	}
 
 	/*
-		Lowers the snow to the underside of a circle, which is the pointer or a ball it pushes.
+		Lowers the snow to the underside of a circle, which is the pointer or a rolling ball.
 		spray says how much of the removed snow flies off (0–1). Returns the removed area.
 	*/
 	#sweep_snow(pile, x, y, radius, speed_x, spray) {
@@ -1367,19 +1434,17 @@ export default class Desert_Snow extends HTMLElement {
 
 	//// Snowballs
 
-	// Pushed snow sticks to the ball at the pointer. Without one it collects until it's enough for a new ball.
-	#gather_snow(pile, area) {
-		const held_ball = this.#find_held_ball();
-		if (held_ball) {
-			this.#grow_ball(held_ball, area, pile.ball_radius_max);
-			return;
-		}
-
+	// The snow that the pointer pushes together becomes a ball once it's enough
+	#gather_snow(pile, area, side, speed_x) {
 		this.#loose_snow += area;
 		const is_enough = this.#loose_snow >= Math.PI * Desert_Snow.#ball_radius_min ** 2;
 		if (!is_enough || this.#balls.length >= Desert_Snow.#max_balls) return;
 		this.#loose_snow = 0;
-		this.#balls.push(this.#create_ball(pile, this.#pointer.x, this.#pointer.speed_x));
+
+		const {x} = this.#pointer;
+		const ball = this.#create_ball(pile, x, speed_x);
+		this.#balls.push(ball);
+		this.#push = {ball: ball, side: side, x: x, lead: 0};
 	}
 
 	#create_ball(pile, x, speed_x) {
@@ -1410,27 +1475,7 @@ export default class Desert_Snow extends HTMLElement {
 		ball.radius = Math.max(ball.radius, Math.min(largest_radius, Math.sqrt(ball.radius ** 2 + area / Math.PI)));
 	}
 
-	#pointer_distance(ball) {
-		return Math.hypot(this.#pointer.x - ball.x, this.#pointer.y - ball.y);
-	}
-
-	// The pointer moves one ball at a time, the nearest within reach
-	#find_held_ball() {
-		if (!this.#pointer) return null;
-		let held_ball = null;
-		let shortest = Desert_Snow.#ball_reach;
-		for (const ball of this.#balls) {
-			const distance = this.#pointer_distance(ball);
-			if (distance >= shortest || ball.sunk > 0) continue;
-			held_ball = ball;
-			shortest = distance;
-		}
-		return held_ball;
-	}
-
 	#move_balls(delta_s) {
-		const held_ball = this.#find_held_ball();
-		const reach = Desert_Snow.#ball_reach;
 		const area = this.#pile_area;
 		const kept = [];
 		for (const ball of this.#balls) {
@@ -1440,9 +1485,7 @@ export default class Desert_Snow extends HTMLElement {
 				continue;
 			}
 
-			// 1 = follows the pointer fully. Fades to 0 over the outer part of the reach.
-			const grip = ball === held_ball ? Math.min(1, (reach - this.#pointer_distance(ball)) / (reach * 0.4)) : 0;
-			this.#roll_ball(ball, grip, delta_s);
+			this.#roll_ball(ball, delta_s);
 			this.#rest_ball(ball, delta_s);
 
 			// Gone once it has rolled off the page, fallen past its end or burst
@@ -1450,23 +1493,39 @@ export default class Desert_Snow extends HTMLElement {
 			if (is_on_page && ball.radius > 1) kept.push(ball);
 		}
 		this.#balls = kept;
-		this.#collide_balls();
+		this.#collide_balls(delta_s);
+
+		// One that has broken or is gone can't be pushed any further
+		const pushed_ball = this.#push?.ball;
+		if (pushed_ball && (pushed_ball.sunk > 0 || !this.#balls.includes(pushed_ball))) this.#push = null;
 	}
 
-	#roll_ball(ball, grip, delta_s) {
+	/*
+		Takes the ball to its place right in front of the pointer, like a spring with just enough friction that it
+		doesn't bounce. A fast pointer gets ahead of the ball, and when it stops, the ball rolls past it to its place.
+		If the pointer started inside the ball, that place moves out as the pointer moves on, so the ball doesn't jump.
+		Returns false if the pointer doesn't push this ball, or if the ball is already past its place.
+	*/
+	#push_ball(ball, delta_s) {
+		if (ball !== this.#push?.ball) return false;
+
+		const {side, x, lead} = this.#push;
+		const distance = (x - ball.x) * side + Math.min(lead, ball.radius + Desert_Snow.#push_gap);
+		const pace = 2 / Desert_Snow.#push_lag;
+
+		// Dividing by the friction, instead of taking it off, keeps this steady at low frame rates
+		ball.speed_x = (ball.speed_x + Math.max(0, distance) * side * pace ** 2 * delta_s) / (1 + pace * delta_s) ** 2;
+
+		return distance > 0;
+	}
+
+	#roll_ball(ball, delta_s) {
 		const from_x = ball.x;
-		const pointer_speed_x = grip > 0 ? this.#pointer.speed_x : 0;
-		ball.speed_x += (pointer_speed_x - ball.speed_x) * grip * Math.min(1, delta_s / Desert_Snow.#ball_lag);
+		const is_pushed = this.#push_ball(ball, delta_s);
 		ball.x += ball.speed_x * delta_s;
 		ball.angle += (ball.x - from_x) / ball.radius;
 
-		// Close to the pointer it cuts through the snow in its way. By itself it rolls over it.
-		if (grip === 1 && ball.x !== from_x) {
-			for (const pile of this.#piles) {
-				const swept_area = this.#sweep_snow(pile, ball.x, ball.y, ball.radius, ball.speed_x, Desert_Snow.#spray_min);
-				this.#grow_ball(ball, Desert_Snow.#sticking_area(swept_area, ball.x - from_x), pile.ball_radius_max);
-			}
-		}
+		if (ball.x !== from_x) this.#plow_snow(ball, Math.abs(ball.x - from_x), is_pushed);
 
 		const footing = this.#find_footing(ball);
 		ball.pile = footing.pile;
@@ -1485,10 +1544,33 @@ export default class Desert_Snow extends HTMLElement {
 		ball.y += (footing.y - ball.y) * Math.min(1, delta_s * 20);
 		ball.speed_y = 0;
 		ball.speed_x -= footing.tilt * Desert_Snow.#ball_slope_pull * delta_s;
-		ball.speed_x *= Math.exp(-(1 - grip) * delta_s / Desert_Snow.#ball_roll_seconds);
-		// Slow and on nearly level snow it stays put
-		if (pointer_speed_x === 0 && Math.abs(ball.speed_x) < 8 && Math.abs(footing.tilt) < 0.5) ball.speed_x = 0;
+		if (!is_pushed) {
+			ball.speed_x *= Math.exp(-delta_s / Desert_Snow.#ball_roll_seconds);
+			// Slow and on nearly level snow it stays put
+			if (Math.abs(ball.speed_x) < 8 && Math.abs(footing.tilt) < 0.5) ball.speed_x = 0;
+		}
+
 		this.#pick_up_snow(ball, from_x);
+	}
+
+	/*
+		Clears the snow that's higher than the ball's underside out of its way. A pushed ball rolls at the pointer's
+		height: along the ground if the pointer is that low, on top of the snow if the pointer is above it. By itself
+		it slowly works its way up until it's on top.
+	*/
+	#plow_snow(ball, rolled, is_pushed) {
+		const bottom_y = ball.y + ball.radius;
+		const wanted_y = is_pushed ? this.#pointer.y + Desert_Snow.#hand_radius / 2 : -Infinity;
+		const climb = rolled * Desert_Snow.#ball_climb;
+		const lowest_y = Desert_Snow.#clamp(wanted_y, bottom_y - climb, bottom_y + climb);
+
+		// A little wider than the ball, otherwise it would keep bumping into the snow right in front of it
+		const radius = ball.radius + Desert_Snow.#column_width;
+
+		for (const pile of this.#piles) {
+			const swept_area = this.#sweep_snow(pile, ball.x, lowest_y - radius, radius, ball.speed_x, Desert_Snow.#spray_min);
+			this.#grow_ball(ball, Desert_Snow.#sticking_area(swept_area, rolled), pile.ball_radius_max);
+		}
 	}
 
 	/*
@@ -1526,7 +1608,7 @@ export default class Desert_Snow extends HTMLElement {
 			pile.settled[i] = Math.min(pile.settled[i], pile.heights[i]);
 			area += layer * pile.column_width;
 		}
-		this.#grow_ball(ball, area * Desert_Snow.#ball_gain, pile.ball_radius_max);
+		this.#grow_ball(ball, Desert_Snow.#sticking_area(area, ball.x - from_x), pile.ball_radius_max);
 	}
 
 	// Lying still, it breaks under its own weight after a while: the larger it is for its pile, the sooner
@@ -1576,28 +1658,46 @@ export default class Desert_Snow extends HTMLElement {
 		this.#deposit_snow(pile, ball.x, Math.PI * ball.radius ** 2 * share / reach, reach, true);
 	}
 
-	// Handles one pair per frame, that's plenty for a few balls
-	#collide_balls() {
+	/*
+		Balls that meet push each other. A much smaller one becomes part of the larger one, as soon as that has
+		rolled halfway over it.
+	*/
+	#collide_balls(delta_s) {
 		for (const first of this.#balls)
 			for (const second of this.#balls) {
+				// The first one is the larger
 				if (first === second || first.radius < second.radius || first.sunk > 0 || second.sunk > 0) continue;
-				if (Math.hypot(first.x - second.x, first.y - second.y) > first.radius + second.radius) continue;
 
-				// Together they keep their momentum. The first one is the larger, so it takes in the other.
-				const first_area = Math.PI * first.radius ** 2;
-				const second_area = Math.PI * second.radius ** 2;
-				const speed_x = (first.speed_x * first_area + second.speed_x * second_area) / (first_area + second_area);
-				const is_burst = Math.abs(first.speed_x - second.speed_x) > Desert_Snow.#ball_burst_speed;
-				this.#balls.splice(this.#balls.indexOf(second), 1);
-				if (is_burst) {
-					this.#balls.splice(this.#balls.indexOf(first), 1);
-					this.#burst_ball(first, speed_x);
-					this.#burst_ball(second, speed_x);
-				} else {
+				const is_small = second.radius < first.radius * Desert_Snow.#ball_merge_ratio;
+				const reach = is_small ? first.radius : first.radius + second.radius;
+				const distance_x = second.x - first.x;
+				const distance_y = second.y - first.y;
+				if (Math.hypot(distance_x, distance_y) >= reach) continue;
+
+				// Together they keep their momentum. Their area stands for their weight.
+				const first_share = first.radius ** 2 / (first.radius ** 2 + second.radius ** 2);
+				const speed_x = first.speed_x * first_share + second.speed_x * (1 - first_share);
+				if (is_small) {
 					first.speed_x = speed_x;
-					this.#grow_ball(first, second_area, Desert_Snow.#ball_radius_max);
+					this.#grow_ball(first, Math.PI * second.radius ** 2, Desert_Snow.#ball_radius_max);
+					if (this.#push?.ball === second) this.#push.ball = first;
+					this.#balls.splice(this.#balls.indexOf(second), 1);
+
+					// One per frame is plenty for a few balls
+					return;
 				}
-				return;
+
+				const side = distance_x < 0 ? -1 : 1;
+				if ((first.speed_x - second.speed_x) * side > 0) {
+					first.speed_x = speed_x;
+					second.speed_x = speed_x;
+				}
+
+				// Apart again, the lighter one gives way more
+				const overlap = Math.sqrt(reach ** 2 - distance_y ** 2) - Math.abs(distance_x);
+				const shift = overlap * side * Math.min(1, delta_s * 20);
+				first.x -= shift * (1 - first_share);
+				second.x += shift * first_share;
 			}
 	}
 
