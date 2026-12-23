@@ -2,15 +2,20 @@
 	<x-desert-background>: starry night in dark mode, sunny day in light mode.
 
 	Usage:
-		import Desert_Background from "/path/Desert_Background.js";
+		import Desert_Background from "/JavaScript/libs/XE/Backgrounds/Desert_Background.js";
 
-		document.querySelector("container.page_index").prepend(Desert_Background.build());
-		document.querySelector("container.page_index").prepend(Desert_Background.build({"footer_element": "div#root > footer"}));
+		Desert_Background.build({
+			"parent_element": "container.page_home",
+			"footer_element": "div#root > footer"
+		});
+
+	build() puts the element at the start of parent_element and returns it.
 
 	It fills its parent element and sits behind the parent's content. For that it puts an inline
 	position: relative and isolation: isolate on the parent and keeps them there, see #set_up_parent().
 
 	Options:
+		parent_element: the element (or selector) to put the scene in. Required.
 		footer_element: an element (or selector) that should continue the scene below it;
 		its background follows the nearest dune's color. Off by default.
 		If it isn't on the page, the scene runs without it.
@@ -127,10 +132,19 @@ export default class Desert_Background extends HTMLElement {
 
 	/////////// APIs
 
-	static build(options = null) {
+	static build({
+		parent_element,
+		footer_element = null
+	}) {
+		const parent = Desert_Background.#resolve_element(parent_element);
+
+		if (!parent)
+			throw new Error(`Desert_Background: parent_element "${parent_element}" matches no element.`);
+
 		const element = document.createElement("x-desert-background");
 
-		if (options) element.options = options;
+		element.options = {footer_element: footer_element};
+		parent.prepend(element);
 
 		return element;
 	}
