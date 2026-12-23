@@ -56,8 +56,9 @@
 			touching the snow with its left side means that the ground rises there, so it rolls to the right.
 		- It takes a thin layer of the snow it rolls over along. That adds to its area, not to its radius,
 			so a large ball grows slower than a small one.
-		- Two balls that meet merge, or burst into clumps if they were fast. One that nobody touches for a while
-			melts back into the pile.
+		- Two balls that meet merge, or burst into clumps if they were fast.
+		- One that lies still for a while breaks: clumps fly off both sides and the rest sinks into a wide pile.
+			The larger it is for its pile, the sooner that happens.
 		- It rolls over gaps that are smaller than itself, like those between buttons. Past the end of a pile it
 			falls onto the next one below, where it bursts if it fell far, or off the page.
 */
@@ -144,29 +145,34 @@ export default class Snow_Background extends HTMLElement {
 	static #ball_slope_pull = 500; // pixels per second squared, downhill
 	static #ball_burst_speed = 350; // pixels per second, balls that meet slower than this merge, and fall without breaking
 	static #ball_burst_area = 60; // pixels of a bursting ball that become one clump
-	static #ball_rest_seconds = 20; // how long a ball lies still before it melts
-	static #ball_melt_speed = 3; // pixels of its radius per second
+	static #ball_rest_seconds = 2.5; // how long the largest ball on a pile lies still before it breaks, smaller ones hold longer
+	static #ball_sink_ease = 10; // how quickly a broken ball sinks into the pile
+	static #ball_pile_reach = 3.5; // how far the pile it leaves reaches to each side, in radii of the ball
 
 	static #mode_transition_seconds = 1.6;
 	static #max_pixel_ratio = 2; // caps canvas resolution on very dense screens
 	static #resize_debounce_ms = 150;
 	static #fallback_brand_hue = 225; // used if --color-brand-hue is missing
 
-	// Far to near. rise and amplitude are fractions of the scene's height, up from its bottom.
-	static #hills = [
-		{ rise: 0.2, amplitude: 0.045, wave_length: 620, phase: 0.6, color: "hill_far" },
-		{ rise: 0.11, amplitude: 0.035, wave_length: 430, phase: 2.4, color: "hill_near" }
+	// Dunes, far to near, with the same shapes as in Desert_Background. base and amplitude are fractions of the parent's height.
+	static #dune_layers = [
+		{base: 0.85, amplitude: 0.035, frequency_1: 2.1, frequency_2: 5.3, phase_1: 0.4, phase_2: 1.7, parallax: 8, color: "dune_far", rim: "rim_far"},
+		{base: 0.905, amplitude: 0.028, frequency_1: 1.6, frequency_2: 4.1, phase_1: 2.2, phase_2: 0.3, parallax: 18, color: "dune_middle", rim: "rim_middle"},
+		{base: 0.96, amplitude: 0.02, frequency_1: 2.7, frequency_2: 6.2, phase_1: 1.1, phase_2: 2.9, parallax: 32, color: "dune_near"}
 	];
-	static #hill_scene_height = 900; // hills stop growing past this on taller pages
-	static #pixels_per_pine = 34; // average gap between trees
+	static #dune_step = 8; // pixels between dune outline points
+	static #vertical_ratio = 0.4; // how far the dunes shift vertically, relative to horizontally
+	static #parallax_ease = 2.5; // how quickly they catch up to the pointer
 
 	// Night takes its hue from Core.css, so it's stored as [saturation %, lightness %, alpha]
 	static #night_theme_hsl = {
 		sky_top: [20, 7.5, 1],
 		sky_bottom: [22, 17, 1],
-		hill_far: [20, 21, 1],
-		hill_near: [20, 26, 1],
-		pine: [24, 8, 1],
+		dune_far: [22, 27, 1],
+		dune_middle: [22, 22, 1],
+		dune_near: [22, 17, 1],
+		rim_far: [40, 80, 0.3],
+		rim_middle: [40, 80, 0.14],
 		flake: [35, 92, 1],
 		snow: [30, 91, 1],
 		snow_shade: [24, 74, 1]
@@ -176,9 +182,11 @@ export default class Snow_Background extends HTMLElement {
 	static #day_theme = {
 		sky_top: [150, 183, 219, 1],
 		sky_bottom: [214, 227, 241, 1],
-		hill_far: [180, 201, 224, 1],
-		hill_near: [194, 212, 232, 1],
-		pine: [116, 144, 174, 1],
+		dune_far: [232, 240, 249, 1],
+		dune_middle: [210, 224, 240, 1],
+		dune_near: [186, 206, 229, 1],
+		rim_far: [255, 255, 255, 0.7],
+		rim_middle: [255, 255, 255, 0.4],
 		flake: [255, 255, 255, 1],
 		snow: [255, 255, 255, 1],
 		snow_shade: [216, 228, 243, 1]
@@ -379,6 +387,11 @@ export default class Snow_Background extends HTMLElement {
 	#palette = null;
 	#palette_day_amount = null;
 
+	#is_scene_drawn = false;
+	// The dunes' parallax, from -1 to 1. It eases toward the pointer's place in the scene, 0 is the middle.
+	#shift_x = 0;
+	#shift_y = 0;
+
 	#view_width = 0;
 	#view_height = 0;
 	#pixel_ratio = 0;
@@ -386,8 +399,6 @@ export default class Snow_Background extends HTMLElement {
 	#parent_top = 0;
 
 	#flakes = [];
-	#pines = [];
-	#grove_phase = Math.random() * Math.PI * 2;
 	#clumps = [];
 	#powder = [];
 	#balls = [];
@@ -607,14 +618,13 @@ export default class Snow_Background extends HTMLElement {
 		// Makes the next #place_pile_canvas() size that one again too
 		this.#pile_area = null;
 		// Setting a canvas's size clears it
-		this.#palette_day_amount = null;
+		this.#is_scene_drawn = false;
 
 		const flake_count = Math.min(Snow_Background.#max_flakes, Math.round(view_width * view_height / Snow_Background.#pixels_per_flake));
 		this.#flakes.length = Math.min(this.#flakes.length, flake_count);
 		while (this.#flakes.length < flake_count) this.#flakes.push(this.#create_flake());
 
 		this.#build_air();
-		this.#plant_pines();
 	}
 
 	/*
@@ -672,6 +682,7 @@ export default class Snow_Background extends HTMLElement {
 
 	#shape_pile(pile, rect, round_left, round_right) {
 		const style = getComputedStyle(pile.element);
+		const previous_scale = pile.scale;
 		pile.round_left = round_left;
 		pile.round_right = round_right;
 		// The square root keeps the snow on a button from getting too thin to see
@@ -683,7 +694,7 @@ export default class Snow_Background extends HTMLElement {
 		pile.width = end - pile.start;
 		pile.ball_radius_max = Math.min(Snow_Background.#ball_radius_max, pile.width * Snow_Background.#ball_width_share);
 
-		this.#build_height_map(pile);
+		this.#build_height_map(pile, Math.min(1, pile.scale / previous_scale));
 	}
 
 	/*
@@ -732,8 +743,11 @@ export default class Snow_Background extends HTMLElement {
 		}
 	}
 
-	// Keeps the snow that's already there, stretched to the new width
-	#build_height_map(pile) {
+	/*
+		Keeps the snow that's already there, stretched to the new width. Snow that's too high for an element that
+		got narrower gets lower too: shrink says how much (0–1).
+	*/
+	#build_height_map(pile, shrink) {
 		// Enough for both ends and something in between
 		const column_count = Math.max(4, Math.round(pile.width / Snow_Background.#column_width) + 1);
 		const start_fill = this.#reduce_motion ? Snow_Background.#still_fill : Snow_Background.#start_fill;
@@ -754,8 +768,10 @@ export default class Snow_Background extends HTMLElement {
 			const depth_limit = Snow_Background.#pile_depth * pile.scale * wave;
 			pile.depth_limits.push(depth_limit);
 
-			if (previous.length > 0) pile.settled.push(Math.min(depth_limit, previous[Math.round(i / (column_count - 1) * (previous.length - 1))]));
-			else pile.settled.push(depth_limit * start_fill);
+			if (previous.length > 0) {
+				const height = previous[Math.round(i / (column_count - 1) * (previous.length - 1))];
+				pile.settled.push(Math.min(height, Math.max(depth_limit, height * shrink)));
+			} else pile.settled.push(depth_limit * start_fill);
 
 			// Quarter circle at each rounded end
 			let edge_distance = corner;
@@ -794,6 +810,7 @@ export default class Snow_Background extends HTMLElement {
 
 		this.#update_piles();
 		this.#follow_pointer(time_ms);
+		this.#shift_dunes(delta_s);
 		this.#move_air(delta_s);
 		this.#move_flakes(delta_s);
 		if (this.#piles.length > 0) {
@@ -1242,14 +1259,19 @@ export default class Snow_Background extends HTMLElement {
 		return this.#surface_y(pile, x);
 	}
 
-	// Adds a smooth bump. It shrinks as the column nears its limit, so the pile levels off by itself.
-	#deposit_snow(pile, x, height, reach) {
+	/*
+		Adds a smooth bump. It shrinks as the column nears its limit, so the pile levels off by itself.
+		A broken ball is a heap: all of its snow stays, however deep the pile is, and shows right away.
+	*/
+	#deposit_snow(pile, x, height, reach, is_heap = false) {
 		const last_column = this.#column_at(pile, x + reach);
 		for (let i = this.#column_at(pile, x - reach); i <= last_column; i++) {
 			const distance = Math.abs(pile.x + i * pile.column_width - x) / reach;
 			if (distance >= 1) continue;
-			const room = Math.max(0, 1 - pile.settled[i] / pile.depth_limits[i]);
-			pile.settled[i] += height * room * Math.cos(distance * Math.PI / 2) ** 2;
+			const room = is_heap ? 1 : Math.max(0, 1 - pile.settled[i] / pile.depth_limits[i]);
+			const depth = height * room * Math.cos(distance * Math.PI / 2) ** 2;
+			pile.settled[i] += depth;
+			if (is_heap) pile.heights[i] += depth;
 		}
 	}
 
@@ -1375,7 +1397,11 @@ export default class Snow_Background extends HTMLElement {
 			speed_y: 0,
 			angle: 0,
 			outline: outline,
-			rest_seconds: 0
+			// Where it came to rest, and for how long
+			rest_x: x,
+			rest_seconds: 0,
+			// 0 while it's whole. Once it breaks this goes up to 1, where all of its snow is in the pile.
+			sunk: 0
 		};
 	}
 
@@ -1395,7 +1421,7 @@ export default class Snow_Background extends HTMLElement {
 		let shortest = Snow_Background.#ball_reach;
 		for (const ball of this.#balls) {
 			const distance = this.#pointer_distance(ball);
-			if (distance >= shortest) continue;
+			if (distance >= shortest || ball.sunk > 0) continue;
 			held_ball = ball;
 			shortest = distance;
 		}
@@ -1408,12 +1434,18 @@ export default class Snow_Background extends HTMLElement {
 		const area = this.#pile_area;
 		const kept = [];
 		for (const ball of this.#balls) {
+			if (ball.sunk > 0) {
+				this.#sink_ball(ball, delta_s);
+				if (ball.sunk < 1 && this.#piles.includes(ball.pile)) kept.push(ball);
+				continue;
+			}
+
 			// 1 = follows the pointer fully. Fades to 0 over the outer part of the reach.
 			const grip = ball === held_ball ? Math.min(1, (reach - this.#pointer_distance(ball)) / (reach * 0.4)) : 0;
 			this.#roll_ball(ball, grip, delta_s);
-			if (ball.pile) this.#melt_ball(ball, delta_s);
+			this.#rest_ball(ball, delta_s);
 
-			// Gone once it has rolled off the page, fallen past its end, melted or burst
+			// Gone once it has rolled off the page, fallen past its end or burst
 			const is_on_page = ball.x > area.left - ball.radius && ball.x < area.left + area.width + ball.radius && ball.y < this.#floor_y + ball.radius;
 			if (is_on_page && ball.radius > 1) kept.push(ball);
 		}
@@ -1497,23 +1529,58 @@ export default class Snow_Background extends HTMLElement {
 		this.#grow_ball(ball, area * Snow_Background.#ball_gain, pile.ball_radius_max);
 	}
 
-	#melt_ball(ball, delta_s) {
-		ball.rest_seconds = ball.speed_x === 0 ? ball.rest_seconds + delta_s : 0;
-		if (ball.rest_seconds < Snow_Background.#ball_rest_seconds) return;
+	// Lying still, it breaks under its own weight after a while: the larger it is for its pile, the sooner
+	#rest_ball(ball, delta_s) {
+		// A few pixels don't count: caught between two elements, it keeps trembling
+		if (!ball.pile || ball.speed_y !== 0 || Math.abs(ball.x - ball.rest_x) > 4) {
+			ball.rest_x = ball.x;
+			ball.rest_seconds = 0;
+			return;
+		}
 
-		const radius = Math.max(0, ball.radius - Snow_Background.#ball_melt_speed * delta_s);
-		const lost_area = Math.PI * (ball.radius ** 2 - radius ** 2);
+		ball.rest_seconds += delta_s;
+		if (ball.rest_seconds * ball.radius / ball.pile.ball_radius_max < Snow_Background.#ball_rest_seconds) return;
+
+		// A bunch of clumps off each side
+		const random_between = Snow_Background.#random_between;
+		const clump_count = Math.ceil(ball.radius / 3);
+		for (const side of [-1, 1])
+			for (let i = 0; i < clump_count; i++) {
+				const x = ball.x + side * (ball.radius * 1.2 + random_between(-5, 5));
+				const y = ball.y + random_between(-7, 7);
+				this.#throw_clump(x, y, random_between(1.2, 3.8), side * random_between(40, 140), random_between(-120, -50));
+			}
+
+		this.#sink_ball(ball, delta_s);
+	}
+
+	/*
+		What's left of a broken ball flattens out, see #draw_broken_ball(), while its snow becomes a bump in the
+		pile below it. Fast at first, then slower.
+	*/
+	#sink_ball(ball, delta_s) {
+		const pile = ball.pile;
+		const ease = Math.min(1, delta_s * Snow_Background.#ball_sink_ease);
+		const share = (1 - ball.sunk) * ease;
+		ball.sunk += share;
+		if (ball.sunk > 0.98) ball.sunk = 1;
+
+		// A ball that hangs over a rounded end slumps onto the element
+		const corner = Snow_Background.#pile_corner * pile.scale;
+		const first_x = pile.round_left ? pile.x + corner : -Infinity;
+		const last_x = pile.round_right ? pile.x + pile.width - corner : Infinity;
+		ball.x += (Snow_Background.#clamp(ball.x, first_x, last_x) - ball.x) * ease;
+
 		// The area under #deposit_snow()'s bump is its height times its reach
-		const reach = ball.radius + 10;
-		this.#deposit_snow(ball.pile, ball.x, lost_area / reach, reach);
-		ball.radius = radius;
+		const reach = ball.radius * Snow_Background.#ball_pile_reach;
+		this.#deposit_snow(pile, ball.x, Math.PI * ball.radius ** 2 * share / reach, reach, true);
 	}
 
 	// Handles one pair per frame, that's plenty for a few balls
 	#collide_balls() {
 		for (const first of this.#balls)
 			for (const second of this.#balls) {
-				if (first === second || first.radius < second.radius) continue;
+				if (first === second || first.radius < second.radius || first.sunk > 0 || second.sunk > 0) continue;
 				if (Math.hypot(first.x - second.x, first.y - second.y) > first.radius + second.radius) continue;
 
 				// Together they keep their momentum. The first one is the larger, so it takes in the other.
@@ -1631,33 +1698,46 @@ export default class Snow_Background extends HTMLElement {
 
 	//// Scene
 
-	#hill_top_y(hill, x) {
-		const scene_height = Math.min(this.#view_height, Snow_Background.#hill_scene_height);
-		const wave = 0.7 * Math.sin(x / hill.wave_length * Math.PI + hill.phase) + 0.3 * Math.sin(x / hill.wave_length * Math.PI * 2.7 + hill.phase * 2);
-		return this.#view_height - scene_height * (hill.rise + hill.amplitude * wave);
+	// The dunes shift a little against the pointer, the near ones the most
+	#shift_dunes(delta_s) {
+		if (this.#view_width === 0 || this.#view_height === 0) return;
+
+		// On a long page they may still be below the window. None starts higher than at 80% of the parent.
+		if (this.#parent_top + this.#view_height * 0.8 > window.innerHeight) return;
+
+		const clamp = Snow_Background.#clamp;
+		const target_x = this.#pointer ? clamp(this.#pointer.x / this.#view_width * 2 - 1, -1, 1) : 0;
+		const target_y = this.#pointer ? clamp(this.#pointer.y / this.#view_height * 2 - 1, -1, 1) : 0;
+
+		// Close enough, otherwise it would go on redrawing the scene for nothing
+		if (Math.abs(target_x - this.#shift_x) + Math.abs(target_y - this.#shift_y) < 0.005) return;
+
+		const ease = Math.min(1, delta_s * Snow_Background.#parallax_ease);
+		this.#shift_x += (target_x - this.#shift_x) * ease;
+		this.#shift_y += (target_y - this.#shift_y) * ease;
+		this.#is_scene_drawn = false;
 	}
 
-	// Trees on the far hill, in groves: a slow wave decides where they stand close and where there are none
-	#plant_pines() {
-		const random_between = Snow_Background.#random_between;
-		this.#pines = [];
-		const pine_count = Math.round(this.#view_width / Snow_Background.#pixels_per_pine * 2);
-		for (let i = 0; i < pine_count; i++) {
-			const x = Math.random() * this.#view_width;
-			if (Math.random() > 0.5 + 0.5 * Math.sin(x / 130 + this.#grove_phase)) continue;
-			this.#pines.push({ x: x, height: random_between(14, 34) });
-		}
+	// Two blended sine waves
+	#dune_crest_y(layer, x) {
+		const u = (x + this.#shift_x * layer.parallax) / 1000;
+		const wave = 0.65 * Math.sin(u * layer.frequency_1 * Math.PI + layer.phase_1) + 0.35 * Math.sin(u * layer.frequency_2 * Math.PI + layer.phase_2);
+		const offset_y = -this.#shift_y * layer.parallax * Snow_Background.#vertical_ratio;
+
+		return this.#view_height * (layer.base - layer.amplitude * wave) + offset_y;
 	}
 
 	//// Drawing
 
 	#draw() {
 		if (this.#view_width === 0 || this.#view_height === 0) return;
-		// The scene is a still picture, so it's only redrawn while the colors change or after a resize
 		if (this.#palette_day_amount !== this.#day_amount) {
 			this.#blend_palette();
-			this.#draw_scene();
+			this.#is_scene_drawn = false;
 		}
+
+		// The scene is a still picture. It's only redrawn when its size, the colors or the dunes' position changed.
+		if (!this.#is_scene_drawn) this.#draw_scene();
 		this.#draw_flakes();
 		if (this.#piles.length > 0) this.#draw_piles();
 	}
@@ -1678,36 +1758,29 @@ export default class Snow_Background extends HTMLElement {
 		context.fillStyle = sky;
 		context.fillRect(0, 0, this.#view_width, this.#view_height);
 
-		for (const [index, hill] of Snow_Background.#hills.entries()) {
-			// The trees go before the far hill, so it hides the foot of their trunks
-			if (index === 0) this.#draw_pines(hill);
-
-			context.beginPath();
-			context.moveTo(0, this.#view_height);
-			for (let x = 0; x <= this.#view_width + 8; x += 8) context.lineTo(x, this.#hill_top_y(hill, x));
-			context.lineTo(this.#view_width + 8, this.#view_height);
-			context.closePath();
-			context.fillStyle = this.#palette[hill.color];
-			context.fill();
-		}
+		for (const layer of Snow_Background.#dune_layers) this.#draw_dune(layer);
+		this.#is_scene_drawn = true;
 	}
 
-	// Three stacked triangles per tree, narrower toward the top
-	#draw_pines(hill) {
+	#draw_dune(layer) {
 		const context = this.#scene_context;
+		const step = Snow_Background.#dune_step;
+
 		context.beginPath();
-		for (const pine of this.#pines) {
-			const foot_y = this.#hill_top_y(hill, pine.x) + 3;
-			for (let tier = 0; tier < 3; tier++) {
-				const tier_y = foot_y - pine.height * tier * 0.26;
-				const half_width = pine.height * (0.24 - tier * 0.055);
-				context.moveTo(pine.x - half_width, tier_y);
-				context.lineTo(pine.x, tier_y - pine.height * 0.48);
-				context.lineTo(pine.x + half_width, tier_y);
-				context.closePath();
-			}
+		context.moveTo(0, this.#dune_crest_y(layer, 0));
+		for (let x = step; x <= this.#view_width + step; x += step) context.lineTo(x, this.#dune_crest_y(layer, x));
+
+		// Light along the crest, except on the nearest one
+		if (layer.rim) {
+			context.strokeStyle = this.#palette[layer.rim];
+			context.lineWidth = 1;
+			context.stroke();
 		}
-		context.fillStyle = this.#palette.pine;
+
+		context.lineTo(this.#view_width + step, this.#view_height);
+		context.lineTo(0, this.#view_height);
+		context.closePath();
+		context.fillStyle = this.#palette[layer.color];
 		context.fill();
 	}
 
@@ -1734,8 +1807,14 @@ export default class Snow_Background extends HTMLElement {
 		// Puts 0, 0 at the parent's corner
 		context.translate(-area.left, -area.top);
 
+		// The pile rises in front of a broken ball
+		for (const ball of this.#balls)
+			if (ball.sunk > 0) this.#draw_broken_ball(ball);
+
 		for (const pile of this.#piles) this.#draw_pile(pile);
-		for (const ball of this.#balls) this.#draw_ball(ball);
+
+		for (const ball of this.#balls)
+			if (ball.sunk === 0) this.#draw_ball(ball);
 
 		context.fillStyle = this.#palette.snow;
 		context.beginPath();
@@ -1824,6 +1903,39 @@ export default class Snow_Background extends HTMLElement {
 		this.#trace_ball(ball, center_y);
 		context.fillStyle = shading;
 		context.fill();
+	}
+
+	/*
+		It turns into the rounded top of a pile: its center sinks below the snow while its sides move out.
+		In the end the part that still shows has the shape of the bump that #sink_ball() has added by then.
+	*/
+	#draw_broken_ball(ball) {
+		const {pile, radius, sunk} = ball;
+		const context = this.#pile_context;
+		const area = this.#pile_area;
+		const center_y = ball.y + radius * 2 * sunk;
+		const half_height = radius * (1 + Math.PI / Snow_Background.#ball_pile_reach * sunk);
+
+		// Each side grows to 2.5 radii, or up to a rounded end if that's closer
+		const full_width = radius * 2.5;
+		const left_room = pile.round_left ? Snow_Background.#clamp(ball.x - pile.x, 0, full_width) : full_width;
+		const right_room = pile.round_right ? Snow_Background.#clamp(pile.x + pile.width - ball.x, 0, full_width) : full_width;
+		const left_width = radius + (left_room - radius) * sunk ** 2;
+		const right_width = radius + (right_room - radius) * sunk ** 2;
+
+		context.save();
+
+		// Only above the element's edge
+		context.beginPath();
+		context.rect(area.left, area.top, area.width, pile.y - area.top);
+		context.clip();
+
+		context.beginPath();
+		context.ellipse(ball.x, center_y, right_width, half_height, 0, -Math.PI / 2, Math.PI / 2);
+		context.ellipse(ball.x, center_y, left_width, half_height, 0, Math.PI / 2, Math.PI * 1.5);
+		context.fillStyle = this.#palette.snow;
+		context.fill();
+		context.restore();
 	}
 
 	// Not quite round, so you can see it turn. Curves through the midpoints like the pile's surface.
