@@ -1,10 +1,10 @@
 /*
-	<x-desert-background>: starry night in dark mode, sunny day in light mode.
+	<x-background-desert>: starry night in dark mode, sunny day in light mode.
 
 	Usage:
-		import Desert_Background from "/JavaScript/libs/XE/Backgrounds/Desert_Background.js";
+		import Desert from "/JavaScript/libs/XE/Backgrounds/Desert.js";
 
-		Desert_Background.build({
+		Desert.build({
 			"parent_element": "container.page_home",
 			"footer_element": "div#root > footer"
 		});
@@ -32,7 +32,7 @@
 	element.request_tilt_permission() from your own click handler.
 */
 
-export default class Desert_Background extends HTMLElement {
+export default class Desert extends HTMLElement {
 	/////////////////////////// Static
 
 	/////////// Variables
@@ -110,7 +110,7 @@ export default class Desert_Background extends HTMLElement {
 	//// Static initialization blocks
 
 	static {
-		Desert_Background.#template.innerHTML = `
+		Desert.#template.innerHTML = `
 			<style>
 				canvas {
 					position: absolute;
@@ -139,12 +139,12 @@ export default class Desert_Background extends HTMLElement {
 		parent_element,
 		footer_element = null
 	}) {
-		const parent = Desert_Background.#resolve_element(parent_element);
+		const parent = Desert.#resolve_element(parent_element);
 
 		if (!parent)
-			throw new Error(`Desert_Background: parent_element "${parent_element}" matches no element.`);
+			throw new Error(`Desert: parent_element "${parent_element}" matches no element.`);
 
-		const element = document.createElement("x-desert-background");
+		const element = document.createElement("x-background-desert");
 
 		element.options = {footer_element: footer_element};
 		parent.prepend(element);
@@ -206,12 +206,12 @@ export default class Desert_Background extends HTMLElement {
 	static #read_brand_hue() {
 		const hue = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--color-brand-hue"));
 
-		return Number.isNaN(hue) ? Desert_Background.#fallback_brand_hue : hue;
+		return Number.isNaN(hue) ? Desert.#fallback_brand_hue : hue;
 	}
 
 	static #build_night_theme(hue) {
-		const source = Desert_Background.#night_theme_hsl;
-		const to_rgb = (entry) => Desert_Background.#hsl_to_rgb(hue, entry[0], entry[1], entry[2]);
+		const source = Desert.#night_theme_hsl;
+		const to_rgb = (entry) => Desert.#hsl_to_rgb(hue, entry[0], entry[1], entry[2]);
 		const dunes = [];
 
 		for (const dune of source.dunes) dunes.push({color: to_rgb(dune.color), rim: to_rgb(dune.rim)});
@@ -294,7 +294,7 @@ export default class Desert_Background extends HTMLElement {
 
 		// Only the elements: the host has no box, so the line breaks between them would join the parent's text
 		const shadow = this.attachShadow({mode: "closed"});
-		shadow.append(...Desert_Background.#template.content.cloneNode(true).children);
+		shadow.append(...Desert.#template.content.cloneNode(true).children);
 
 		this.#sky_canvas = shadow.querySelector("canvas");
 		this.#sky_context = this.#sky_canvas.getContext("2d");
@@ -336,8 +336,8 @@ export default class Desert_Background extends HTMLElement {
 		this.#attach_footer_element();
 
 		// Read on every connect: Core.css and the app's color mode are ready by now
-		this.#night_theme = Desert_Background.#build_night_theme(Desert_Background.#read_brand_hue());
-		this.#day_target = Desert_Background.#read_day_target();
+		this.#night_theme = Desert.#build_night_theme(Desert.#read_brand_hue());
+		this.#day_target = Desert.#read_day_target();
 		this.#day_amount = this.#day_target;
 		this.#palette_day_amount = null;
 		this.#next_shooting_time = null;
@@ -435,11 +435,11 @@ export default class Desert_Background extends HTMLElement {
 
 	// The footer's original inline background is restored when the last background using it is removed
 	#attach_footer_element() {
-		this.#footer_element = Desert_Background.#resolve_element(this.#options["footer_element"]) ?? null;
+		this.#footer_element = Desert.#resolve_element(this.#options["footer_element"]) ?? null;
 
 		if (!this.#footer_element) return;
 
-		const footer_users = Desert_Background.#footer_users;
+		const footer_users = Desert.#footer_users;
 		let usage = footer_users.get(this.#footer_element);
 
 		if (!usage) {
@@ -453,7 +453,7 @@ export default class Desert_Background extends HTMLElement {
 	#release_footer_element() {
 		if (!this.#footer_element) return;
 
-		const footer_users = Desert_Background.#footer_users;
+		const footer_users = Desert.#footer_users;
 		const usage = footer_users.get(this.#footer_element);
 
 		usage.count--;
@@ -505,7 +505,7 @@ export default class Desert_Background extends HTMLElement {
 
 	// Canvas is sized to the parent, not the window. Returns false when nothing changed.
 	#resize_canvas() {
-		const pixel_ratio = Math.min(window.devicePixelRatio || 1, Desert_Background.#max_pixel_ratio);
+		const pixel_ratio = Math.min(window.devicePixelRatio || 1, Desert.#max_pixel_ratio);
 		const view_width = this.#parent_element.clientWidth;
 		const view_height = this.#parent_element.clientHeight;
 		const size_changed = view_width !== this.#view_width || view_height !== this.#view_height;
@@ -525,7 +525,7 @@ export default class Desert_Background extends HTMLElement {
 		if (!size_changed) return true;
 
 		this.#stars = [];
-		const star_count = Math.round((view_width * view_height) / Desert_Background.#pixels_per_star);
+		const star_count = Math.round((view_width * view_height) / Desert.#pixels_per_star);
 
 		for (let i = 0; i < star_count; i++) this.#stars.push(this.#create_star());
 
@@ -563,15 +563,15 @@ export default class Desert_Background extends HTMLElement {
 		this.#last_time = time_s;
 
 		// Timed from the start, not from page load
-		this.#next_shooting_time ??= time_s + Desert_Background.#first_shooting_delay;
+		this.#next_shooting_time ??= time_s + Desert.#first_shooting_delay;
 
 		// Ease toward the target so layers glide instead of snapping
-		const ease = Math.min(1, delta_s * Desert_Background.#parallax_ease);
+		const ease = Math.min(1, delta_s * Desert.#parallax_ease);
 		this.#pointer_x += (this.#pointer_target_x - this.#pointer_x) * ease;
 		this.#pointer_y += (this.#pointer_target_y - this.#pointer_y) * ease;
 
 		// Move day_amount toward the target at a constant rate
-		const day_step = delta_s / Desert_Background.#mode_transition_seconds;
+		const day_step = delta_s / Desert.#mode_transition_seconds;
 
 		if (this.#day_amount < this.#day_target)
 			this.#day_amount = Math.min(this.#day_target, this.#day_amount + day_step);
@@ -592,7 +592,7 @@ export default class Desert_Background extends HTMLElement {
 			this.#set_up_parent();
 
 			if (this.#resize_canvas() && this.#reduce_motion) this.#draw_scene(0, 0);
-		}, Desert_Background.#resize_debounce_ms);
+		}, Desert.#resize_debounce_ms);
 	};
 
 	#handle_pixel_ratio_change = () => {
@@ -609,7 +609,7 @@ export default class Desert_Background extends HTMLElement {
 
 	// The app switched color mode: set the target, the render loop animates toward it
 	#handle_color_mode = () => {
-		this.#day_target = Desert_Background.#read_day_target();
+		this.#day_target = Desert.#read_day_target();
 
 		if (!this.#reduce_motion) return;
 
@@ -625,8 +625,8 @@ export default class Desert_Background extends HTMLElement {
 
 		if (rect.width === 0 || rect.height === 0) return;
 
-		this.#pointer_target_x = Desert_Background.#clamp_unit(((event.clientX - rect.left) / rect.width - 0.5) * 2);
-		this.#pointer_target_y = Desert_Background.#clamp_unit(((event.clientY - rect.top) / rect.height - 0.5) * 2);
+		this.#pointer_target_x = Desert.#clamp_unit(((event.clientX - rect.left) / rect.width - 0.5) * 2);
+		this.#pointer_target_y = Desert.#clamp_unit(((event.clientY - rect.top) / rect.height - 0.5) * 2);
 	};
 
 	#handle_mouse_leave = () => {
@@ -639,9 +639,9 @@ export default class Desert_Background extends HTMLElement {
 		if (event.gamma === null || event.beta === null) return;
 
 		this.#tilt_baseline ??= {gamma: event.gamma, beta: event.beta};
-		const tilt_range = Desert_Background.#tilt_range;
-		this.#pointer_target_x = Desert_Background.#clamp_unit((event.gamma - this.#tilt_baseline.gamma) / tilt_range);
-		this.#pointer_target_y = Desert_Background.#clamp_unit((event.beta - this.#tilt_baseline.beta) / tilt_range);
+		const tilt_range = Desert.#tilt_range;
+		this.#pointer_target_x = Desert.#clamp_unit((event.gamma - this.#tilt_baseline.gamma) / tilt_range);
+		this.#pointer_target_y = Desert.#clamp_unit((event.beta - this.#tilt_baseline.beta) / tilt_range);
 	};
 
 
@@ -661,7 +661,7 @@ export default class Desert_Background extends HTMLElement {
 		this.#draw_sun(palette);
 		this.#draw_clouds(delta_s, palette);
 
-		for (const [index, layer] of Desert_Background.#dune_layers.entries())
+		for (const [index, layer] of Desert.#dune_layers.entries())
 			this.#draw_dune(layer, palette.dunes[index]);
 
 		this.#sync_footer_element(palette);
@@ -671,10 +671,10 @@ export default class Desert_Background extends HTMLElement {
 	#current_palette() {
 		if (this.#palette_day_amount === this.#day_amount) return this.#palette;
 
-		const mix_color = Desert_Background.#mix_color;
+		const mix_color = Desert.#mix_color;
 		const night = this.#night_theme;
-		const day = Desert_Background.#day_theme;
-		const amount = Desert_Background.#ease_in_out(this.#day_amount);
+		const day = Desert.#day_theme;
+		const amount = Desert.#ease_in_out(this.#day_amount);
 		const dunes = [];
 
 		for (const [index, night_dune] of night.dunes.entries()) {
@@ -704,7 +704,7 @@ export default class Desert_Background extends HTMLElement {
 
 	#draw_sky(palette) {
 		const context = this.#sky_context;
-		const to_css = Desert_Background.#to_css;
+		const to_css = Desert.#to_css;
 
 		if (!this.#sky_gradient) {
 			this.#sky_gradient = context.createLinearGradient(0, 0, 0, this.#view_height);
@@ -719,12 +719,12 @@ export default class Desert_Background extends HTMLElement {
 
 	#draw_glow(palette) {
 		const context = this.#sky_context;
-		const to_css = Desert_Background.#to_css;
-		const glow_parallax = Desert_Background.#glow_parallax;
+		const to_css = Desert.#to_css;
+		const glow_parallax = Desert.#glow_parallax;
 		const radius_x = this.#view_width * 0.9;
 		const radius_y = this.#view_height * 0.4;
 		const center_x = this.#view_width / 2 - this.#pointer_x * glow_parallax;
-		const center_y = this.#view_height * 0.88 - this.#pointer_y * glow_parallax * Desert_Background.#vertical_ratio;
+		const center_y = this.#view_height * 0.88 - this.#pointer_y * glow_parallax * Desert.#vertical_ratio;
 
 		// Built around the origin, so it can be reused wherever the glow moves
 		if (!this.#glow_gradient) {
@@ -752,23 +752,23 @@ export default class Desert_Background extends HTMLElement {
 		if (palette.amount <= 0) return;
 
 		const context = this.#sky_context;
-		const sun_parallax = Desert_Background.#sun_parallax;
+		const sun_parallax = Desert.#sun_parallax;
 		const radius = Math.min(120, Math.max(40, Math.min(this.#view_width, this.#view_height) * 0.15));
 		const center_x = this.#view_width * 0.78 - this.#pointer_x * sun_parallax;
-		const crest_y = this.#dune_crest_y(Desert_Background.#dune_layers[0], center_x);
+		const crest_y = this.#dune_crest_y(Desert.#dune_layers[0], center_x);
 
 		// E.g. 65% visible means the center sits 0.3 radius above the crest
-		const resting_y = crest_y - radius * (2 * Desert_Background.#sun_visible - 1);
+		const resting_y = crest_y - radius * (2 * Desert.#sun_visible - 1);
 
 		// Fully below the crest (plus a margin for parallax)
 		const hidden_y = crest_y + radius * 1.2;
-		const parallax_y = this.#pointer_y * sun_parallax * Desert_Background.#vertical_ratio;
+		const parallax_y = this.#pointer_y * sun_parallax * Desert.#vertical_ratio;
 		const center_y = hidden_y + (resting_y - hidden_y) * palette.amount - parallax_y;
 
 		// Same blend value as the rest of the scene: peach when up, red as it sets
-		const color = Desert_Background.#mix_color(Desert_Background.#sun_set_color, Desert_Background.#sun_day_color, palette.amount);
+		const color = Desert.#mix_color(Desert.#sun_set_color, Desert.#sun_day_color, palette.amount);
 
-		context.fillStyle = Desert_Background.#to_css(color);
+		context.fillStyle = Desert.#to_css(color);
 		context.beginPath();
 		context.arc(center_x, center_y, radius, 0, Math.PI * 2);
 		context.fill();
@@ -778,9 +778,9 @@ export default class Desert_Background extends HTMLElement {
 	//// Stars
 
 	#create_star() {
-		const random_between = Desert_Background.#random_between;
-		const parallax_min = Desert_Background.#star_parallax_min;
-		const parallax_max = Desert_Background.#star_parallax_max;
+		const random_between = Desert.#random_between;
+		const parallax_min = Desert.#star_parallax_min;
+		const parallax_max = Desert.#star_parallax_max;
 
 		let radius = random_between(0.3, 0.9);
 
@@ -812,13 +812,13 @@ export default class Desert_Background extends HTMLElement {
 		const dy = (y_position - this.#view_height / 2) / (this.#view_height / 2);
 		const distance = Math.sqrt(dx * dx + dy * dy);
 
-		return Math.min(1, Desert_Background.#center_calm + distance * 0.9);
+		return Math.min(1, Desert.#center_calm + distance * 0.9);
 	}
 
 	#draw_stars(time_s, delta_s, palette) {
 		const context = this.#sky_context;
-		const to_css = Desert_Background.#to_css;
-		const vertical_ratio = Desert_Background.#vertical_ratio;
+		const to_css = Desert.#to_css;
+		const vertical_ratio = Desert.#vertical_ratio;
 		const night_visibility = 1 - palette.amount;
 
 		for (const star of this.#stars) {
@@ -847,7 +847,7 @@ export default class Desert_Background extends HTMLElement {
 	}
 
 	#spawn_shooting_star() {
-		const random_between = Desert_Background.#random_between;
+		const random_between = Desert.#random_between;
 		const angle = random_between(0.25, 0.5);
 		const speed = random_between(600, 900);
 		const direction = Math.random() > 0.5 ? 1 : -1;
@@ -864,15 +864,15 @@ export default class Desert_Background extends HTMLElement {
 
 	#update_shooting_stars(time_s, delta_s, palette) {
 		const context = this.#sky_context;
-		const to_css = Desert_Background.#to_css;
-		const meteor_color = Desert_Background.#meteor_color;
+		const to_css = Desert.#to_css;
+		const meteor_color = Desert.#meteor_color;
 		const night_visibility = 1 - palette.amount;
 
 		// Only launch new ones while it's mostly night
 		if (time_s > this.#next_shooting_time) {
 			if (night_visibility > 0.5) this.#spawn_shooting_star();
 
-			this.#next_shooting_time = time_s + Desert_Background.#random_between(Desert_Background.#shooting_gap_min, Desert_Background.#shooting_gap_max);
+			this.#next_shooting_time = time_s + Desert.#random_between(Desert.#shooting_gap_min, Desert.#shooting_gap_max);
 		}
 
 		const alive = [];
@@ -915,7 +915,7 @@ export default class Desert_Background extends HTMLElement {
 		baseline is clipped off, which gives them the clean flat underside.
 	*/
 	#create_cloud() {
-		const random_between = Desert_Background.#random_between;
+		const random_between = Desert.#random_between;
 		const width = random_between(180, 380);
 		const bumps = [];
 		const bump_count = Math.round(random_between(3, 6));
@@ -933,7 +933,7 @@ export default class Desert_Background extends HTMLElement {
 			width: width,
 			base_height: random_between(3, 5),
 			speed: random_between(3, 7),
-			parallax: random_between(Desert_Background.#cloud_parallax_min, Desert_Background.#cloud_parallax_max),
+			parallax: random_between(Desert.#cloud_parallax_min, Desert.#cloud_parallax_max),
 			bumps: bumps
 		};
 	}
@@ -964,20 +964,20 @@ export default class Desert_Background extends HTMLElement {
 			context.arc(bump_x, bump_y, bump.radius, 0, Math.PI * 2);
 		}
 
-		context.fillStyle = Desert_Background.#to_css(Desert_Background.#cloud_color, alpha);
+		context.fillStyle = Desert.#to_css(Desert.#cloud_color, alpha);
 		context.fill();
 		context.restore();
 	}
 
 	#draw_clouds(delta_s, palette) {
-		const vertical_ratio = Desert_Background.#vertical_ratio;
+		const vertical_ratio = Desert.#vertical_ratio;
 
 		for (const cloud of this.#clouds) {
 			cloud.x += cloud.speed * delta_s;
 
 			if (cloud.x > this.#view_width + cloud.width / 2) {
 				cloud.x = -cloud.width / 2;
-				cloud.y = Desert_Background.#random_between(0.12, 0.4) * this.#view_height;
+				cloud.y = Desert.#random_between(0.12, 0.4) * this.#view_height;
 			}
 
 			if (palette.amount <= 0) continue;
@@ -1000,14 +1000,14 @@ export default class Desert_Background extends HTMLElement {
 		const world_x = screen_x + this.#pointer_x * layer.parallax;
 		const u = world_x / 1000;
 		const wave = 0.65 * Math.sin(u * layer.frequency_1 * Math.PI + layer.phase_1) + 0.35 * Math.sin(u * layer.frequency_2 * Math.PI + layer.phase_2);
-		const offset_y = -this.#pointer_y * layer.parallax * Desert_Background.#vertical_ratio;
+		const offset_y = -this.#pointer_y * layer.parallax * Desert.#vertical_ratio;
 
 		return this.#view_height * (layer.base - layer.amplitude * wave) + offset_y;
 	}
 
 	#draw_dune(layer, colors) {
 		const context = this.#sky_context;
-		const step = Desert_Background.#dune_step;
+		const step = Desert.#dune_step;
 
 		context.beginPath();
 		context.moveTo(0, this.#dune_crest_y(layer, 0));
@@ -1016,7 +1016,7 @@ export default class Desert_Background extends HTMLElement {
 			context.lineTo(x_position, this.#dune_crest_y(layer, x_position));
 
 		if (colors.rim[3] > 0) {
-			context.strokeStyle = Desert_Background.#to_css(colors.rim);
+			context.strokeStyle = Desert.#to_css(colors.rim);
 			context.lineWidth = 1;
 			context.stroke();
 		}
@@ -1024,7 +1024,7 @@ export default class Desert_Background extends HTMLElement {
 		context.lineTo(this.#view_width + step, this.#view_height);
 		context.lineTo(0, this.#view_height);
 		context.closePath();
-		context.fillStyle = Desert_Background.#to_css(colors.color);
+		context.fillStyle = Desert.#to_css(colors.color);
 		context.fill();
 	}
 
@@ -1048,6 +1048,6 @@ export default class Desert_Background extends HTMLElement {
 	}
 }
 
-customElements.define("x-desert-background", Desert_Background);
+customElements.define("x-background-desert", Desert);
 
-window.x["Desert_Background"] = Desert_Background;
+window.x["Desert"] = Desert;

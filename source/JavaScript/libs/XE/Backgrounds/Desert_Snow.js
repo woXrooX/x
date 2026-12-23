@@ -1,13 +1,13 @@
 /*
-	<x-snow-background>: snowy night in dark mode, pale winter day in light mode.
+	<x-background-desert-snow>: snowy night in dark mode, pale winter day in light mode.
 	The pointer stirs the air, so flakes swirl in its wake. Snow piles up on the elements you choose, like
 	the footer or a row of buttons, where gusts blow powder off it. Pushed slowly it rolls into a snowball,
 	swept fast it sprays.
 
 	Usage:
-		import Snow_Background from "/JavaScript/libs/XE/Backgrounds/Snow_Background.js";
+		import Desert_Snow from "/JavaScript/libs/XE/Backgrounds/Desert_Snow.js";
 
-		Snow_Background.build({
+		Desert_Snow.build({
 			"parent_element": "container.page_home",
 			"pile_elements": ["div#root > footer", "nav#main_nav > button"]
 		});
@@ -63,7 +63,7 @@
 			falls onto the next one below, where it bursts if it fell far, or off the page.
 */
 
-export default class Snow_Background extends HTMLElement {
+export default class Desert_Snow extends HTMLElement {
 	/////////////////////////// Static
 
 	/////////// Variables
@@ -154,7 +154,7 @@ export default class Snow_Background extends HTMLElement {
 	static #resize_debounce_ms = 150;
 	static #fallback_brand_hue = 225; // used if --color-brand-hue is missing
 
-	// Dunes, far to near, with the same shapes as in Desert_Background. base and amplitude are fractions of the parent's height.
+	// Dunes, far to near, with the same shapes as in Desert.js. base and amplitude are fractions of the parent's height.
 	static #dune_layers = [
 		{base: 0.85, amplitude: 0.035, frequency_1: 2.1, frequency_2: 5.3, phase_1: 0.4, phase_2: 1.7, parallax: 8, color: "dune_far", rim: "rim_far"},
 		{base: 0.905, amplitude: 0.028, frequency_1: 1.6, frequency_2: 4.1, phase_1: 2.2, phase_2: 0.3, parallax: 18, color: "dune_middle", rim: "rim_middle"},
@@ -197,7 +197,7 @@ export default class Snow_Background extends HTMLElement {
 
 	static {
 		// !important: page CSS aimed at the parent's children would otherwise win over :host
-		Snow_Background.#template.innerHTML = `
+		Desert_Snow.#template.innerHTML = `
 			<style>
 				:host { display: contents !important; }
 
@@ -232,12 +232,12 @@ export default class Snow_Background extends HTMLElement {
 		parent_element,
 		pile_elements = []
 	}) {
-		const parent = Snow_Background.#resolve_element(parent_element);
+		const parent = Desert_Snow.#resolve_element(parent_element);
 
 		if (!parent)
-			throw new Error(`Snow_Background: parent_element "${parent_element}" matches no element.`);
+			throw new Error(`Desert_Snow: parent_element "${parent_element}" matches no element.`);
 
-		const element = document.createElement("x-snow-background");
+		const element = document.createElement("x-background-desert-snow");
 
 		element.options = {pile_elements: pile_elements};
 		parent.prepend(element);
@@ -303,10 +303,10 @@ export default class Snow_Background extends HTMLElement {
 
 	static #build_night_theme() {
 		const css_hue = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--color-brand-hue"));
-		const hue = Number.isNaN(css_hue) ? Snow_Background.#fallback_brand_hue : css_hue;
+		const hue = Number.isNaN(css_hue) ? Desert_Snow.#fallback_brand_hue : css_hue;
 		const theme = {};
-		for (const [name, entry] of Object.entries(Snow_Background.#night_theme_hsl))
-			theme[name] = Snow_Background.#hsl_to_rgb(hue, entry[0], entry[1], entry[2]);
+		for (const [name, entry] of Object.entries(Desert_Snow.#night_theme_hsl))
+			theme[name] = Desert_Snow.#hsl_to_rgb(hue, entry[0], entry[1], entry[2]);
 		return theme;
 	}
 
@@ -343,7 +343,7 @@ export default class Snow_Background extends HTMLElement {
 
 	// Of the snow in the way, only a thin layer sticks to a ball. distance is how far the snow was pushed.
 	static #sticking_area(taken_area, distance) {
-		return Math.min(taken_area, Math.abs(distance) * Snow_Background.#ball_layer) * Snow_Background.#ball_gain;
+		return Math.min(taken_area, Math.abs(distance) * Desert_Snow.#ball_layer) * Desert_Snow.#ball_gain;
 	}
 
 	// What every flake, clump and grain looks like: two lobes of different size
@@ -351,9 +351,9 @@ export default class Snow_Background extends HTMLElement {
 		return {
 			radius: radius,
 			angle: Math.random() * Math.PI * 2,
-			spin: Snow_Background.#random_between(-1.5, 1.5),
-			lobe_angle: Snow_Background.#random_between(0.4, 1.4),
-			lobe_radius: radius * Snow_Background.#random_between(0.5, 0.75)
+			spin: Desert_Snow.#random_between(-1.5, 1.5),
+			lobe_angle: Desert_Snow.#random_between(0.4, 1.4),
+			lobe_radius: radius * Desert_Snow.#random_between(0.5, 0.75)
 		};
 	}
 
@@ -459,7 +459,7 @@ export default class Snow_Background extends HTMLElement {
 		super();
 
 		const shadow = this.attachShadow({mode: "closed"});
-		shadow.append(Snow_Background.#template.content.cloneNode(true));
+		shadow.append(Desert_Snow.#template.content.cloneNode(true));
 		this.#scene_context = shadow.querySelector("canvas.scene").getContext("2d");
 		this.#flakes_context = shadow.querySelector("canvas.flakes").getContext("2d");
 		this.#pile_context = shadow.querySelector("canvas.pile").getContext("2d");
@@ -473,7 +473,7 @@ export default class Snow_Background extends HTMLElement {
 		// Elements that match can join or leave the page at any time
 		this.#page_observer = new MutationObserver(() => this.#collect_piles());
 		// The margin is for the snow above an element that isn't in view itself
-		this.#intersection_observer = new IntersectionObserver(this.#handle_intersection, {rootMargin: `${Snow_Background.#window_margin}px`});
+		this.#intersection_observer = new IntersectionObserver(this.#handle_intersection, {rootMargin: `${Desert_Snow.#window_margin}px`});
 	}
 
 	get options() {
@@ -494,8 +494,8 @@ export default class Snow_Background extends HTMLElement {
 		this.#abort_controller = new AbortController();
 
 		// Read on every connect: Core.css and the app's color mode are ready by now
-		this.#night_theme = Snow_Background.#build_night_theme();
-		this.#day_target = Snow_Background.#read_day_target();
+		this.#night_theme = Desert_Snow.#build_night_theme();
+		this.#day_target = Desert_Snow.#read_day_target();
 		this.#day_amount = this.#day_target;
 		this.#palette_day_amount = null;
 		this.#still_state = '';
@@ -555,7 +555,7 @@ export default class Snow_Background extends HTMLElement {
 
 	// Runs again whenever the page changes. Elements that still match keep their snow.
 	#collect_piles() {
-		const elements = Snow_Background.#resolve_elements(this.#options["pile_elements"]);
+		const elements = Desert_Snow.#resolve_elements(this.#options["pile_elements"]);
 
 		for (const element of this.#pile_by_element.keys()) {
 			if (elements.has(element)) continue;
@@ -599,7 +599,7 @@ export default class Snow_Background extends HTMLElement {
 
 	// Canvases are sized to the parent, not the window
 	#resize_scene() {
-		const pixel_ratio = Math.min(window.devicePixelRatio || 1, Snow_Background.#max_pixel_ratio);
+		const pixel_ratio = Math.min(window.devicePixelRatio || 1, Desert_Snow.#max_pixel_ratio);
 		const view_width = this.#parent_element.clientWidth;
 		const view_height = this.#parent_element.clientHeight;
 		if (view_width === this.#view_width && view_height === this.#view_height && pixel_ratio === this.#pixel_ratio) return;
@@ -613,14 +613,14 @@ export default class Snow_Background extends HTMLElement {
 		this.#view_width = view_width;
 		this.#view_height = view_height;
 		this.#pixel_ratio = pixel_ratio;
-		Snow_Background.#size_canvas(this.#scene_context, view_width, view_height, pixel_ratio);
-		Snow_Background.#size_canvas(this.#flakes_context, view_width, view_height, pixel_ratio);
+		Desert_Snow.#size_canvas(this.#scene_context, view_width, view_height, pixel_ratio);
+		Desert_Snow.#size_canvas(this.#flakes_context, view_width, view_height, pixel_ratio);
 		// Makes the next #place_pile_canvas() size that one again too
 		this.#pile_area = null;
 		// Setting a canvas's size clears it
 		this.#is_scene_drawn = false;
 
-		const flake_count = Math.min(Snow_Background.#max_flakes, Math.round(view_width * view_height / Snow_Background.#pixels_per_flake));
+		const flake_count = Math.min(Desert_Snow.#max_flakes, Math.round(view_width * view_height / Desert_Snow.#pixels_per_flake));
 		this.#flakes.length = Math.min(this.#flakes.length, flake_count);
 		while (this.#flakes.length < flake_count) this.#flakes.push(this.#create_flake());
 
@@ -654,8 +654,8 @@ export default class Snow_Background extends HTMLElement {
 		if (rect.width === 0 || rect.right <= 0 || rect.left >= page_width) return false;
 
 		// Where the element touches the page's edge the snow runs off it. Elsewhere it ends in a rounded corner.
-		const round_left = rect.left >= Snow_Background.#pile_overhang;
-		const round_right = rect.right <= page_width - Snow_Background.#pile_overhang;
+		const round_left = rect.left >= Desert_Snow.#pile_overhang;
+		const round_right = rect.right <= page_width - Desert_Snow.#pile_overhang;
 		const shape = [Math.round(rect.width), Math.round(rect.height), round_left, round_right].join();
 		if (shape !== pile.shape) {
 			pile.shape = shape;
@@ -675,7 +675,7 @@ export default class Snow_Background extends HTMLElement {
 
 		pile.x = x;
 		pile.y = y;
-		pile.bottom = y + Math.max(Snow_Background.#pile_lip, rect.height);
+		pile.bottom = y + Math.max(Desert_Snow.#pile_lip, rect.height);
 
 		return true;
 	}
@@ -686,13 +686,13 @@ export default class Snow_Background extends HTMLElement {
 		pile.round_left = round_left;
 		pile.round_right = round_right;
 		// The square root keeps the snow on a button from getting too thin to see
-		pile.scale = Math.min(1, Math.sqrt(rect.width / Snow_Background.#full_pile_width));
+		pile.scale = Math.min(1, Math.sqrt(rect.width / Desert_Snow.#full_pile_width));
 
-		const overhang = Snow_Background.#pile_overhang * pile.scale;
-		pile.start = round_left ? Snow_Background.#corner_inset(style.borderTopLeftRadius, rect) - overhang : 0;
-		const end = rect.width - (round_right ? Snow_Background.#corner_inset(style.borderTopRightRadius, rect) - overhang : 0);
+		const overhang = Desert_Snow.#pile_overhang * pile.scale;
+		pile.start = round_left ? Desert_Snow.#corner_inset(style.borderTopLeftRadius, rect) - overhang : 0;
+		const end = rect.width - (round_right ? Desert_Snow.#corner_inset(style.borderTopRightRadius, rect) - overhang : 0);
 		pile.width = end - pile.start;
-		pile.ball_radius_max = Math.min(Snow_Background.#ball_radius_max, pile.width * Snow_Background.#ball_width_share);
+		pile.ball_radius_max = Math.min(Desert_Snow.#ball_radius_max, pile.width * Desert_Snow.#ball_width_share);
 
 		this.#build_height_map(pile, Math.min(1, pile.scale / previous_scale));
 	}
@@ -717,15 +717,15 @@ export default class Snow_Background extends HTMLElement {
 			this.#floor_y = Math.max(this.#floor_y, pile.bottom);
 		}
 
-		const full_top = Math.floor(highest_y - Snow_Background.#pile_headroom);
+		const full_top = Math.floor(highest_y - Desert_Snow.#pile_headroom);
 		const full_height = Math.floor(this.#floor_y) - full_top;
 		// It follows in steps of one margin, so there's always at least one ready on both sides
-		const margin = Snow_Background.#window_margin;
+		const margin = Desert_Snow.#window_margin;
 		const window_top = (Math.floor(-this.#parent_top / margin) - 1) * margin;
 		const left = -this.#parent_left;
 		const width = document.documentElement.clientWidth;
 		const height = Math.min(full_height, window.innerHeight + margin * 3);
-		const top = Snow_Background.#clamp(window_top, full_top, full_top + full_height - height);
+		const top = Desert_Snow.#clamp(window_top, full_top, full_top + full_height - height);
 
 		const previous = this.#pile_area;
 		this.#pile_area = {left: left, top: top, width: width, height: height};
@@ -739,7 +739,7 @@ export default class Snow_Background extends HTMLElement {
 		if (previous?.width !== width || previous.height !== height) {
 			style.width = `${width}px`;
 			style.height = `${height}px`;
-			Snow_Background.#size_canvas(this.#pile_context, width, height, this.#pixel_ratio);
+			Desert_Snow.#size_canvas(this.#pile_context, width, height, this.#pixel_ratio);
 		}
 	}
 
@@ -749,11 +749,11 @@ export default class Snow_Background extends HTMLElement {
 	*/
 	#build_height_map(pile, shrink) {
 		// Enough for both ends and something in between
-		const column_count = Math.max(4, Math.round(pile.width / Snow_Background.#column_width) + 1);
-		const start_fill = this.#reduce_motion ? Snow_Background.#still_fill : Snow_Background.#start_fill;
+		const column_count = Math.max(4, Math.round(pile.width / Desert_Snow.#column_width) + 1);
+		const start_fill = this.#reduce_motion ? Desert_Snow.#still_fill : Desert_Snow.#start_fill;
 		const phases = pile.phases;
 		const previous = pile.settled;
-		const corner = Snow_Background.#pile_corner * pile.scale;
+		const corner = Desert_Snow.#pile_corner * pile.scale;
 
 		pile.column_width = pile.width / (column_count - 1);
 		pile.settled = [];
@@ -765,7 +765,7 @@ export default class Snow_Background extends HTMLElement {
 
 			// Slow waves, so a full pile still rolls like a drift
 			const wave = 0.74 + 0.17 * Math.sin(x / 150 + phases[0]) + 0.09 * Math.sin(x / 53 + phases[1]);
-			const depth_limit = Snow_Background.#pile_depth * pile.scale * wave;
+			const depth_limit = Desert_Snow.#pile_depth * pile.scale * wave;
 			pile.depth_limits.push(depth_limit);
 
 			if (previous.length > 0) {
@@ -805,8 +805,8 @@ export default class Snow_Background extends HTMLElement {
 		this.#time += delta_s;
 
 		// Move day_amount toward the target at a constant rate
-		const day_step = delta_s / Snow_Background.#mode_transition_seconds;
-		this.#day_amount += Snow_Background.#clamp(this.#day_target - this.#day_amount, -day_step, day_step);
+		const day_step = delta_s / Desert_Snow.#mode_transition_seconds;
+		this.#day_amount += Desert_Snow.#clamp(this.#day_target - this.#day_amount, -day_step, day_step);
 
 		this.#update_piles();
 		this.#follow_pointer(time_ms);
@@ -819,7 +819,7 @@ export default class Snow_Background extends HTMLElement {
 			this.#move_clumps(delta_s);
 			this.#move_balls(delta_s);
 			for (const pile of this.#piles) {
-				pile.opacity = Math.min(1, pile.opacity + delta_s / Snow_Background.#pile_fade_seconds);
+				pile.opacity = Math.min(1, pile.opacity + delta_s / Desert_Snow.#pile_fade_seconds);
 				this.#slide_snow(pile);
 				this.#settle_snow(pile, delta_s);
 			}
@@ -858,7 +858,7 @@ export default class Snow_Background extends HTMLElement {
 		this.#resize_timer = setTimeout(() => {
 			this.#set_up_parent();
 			this.#resize_scene();
-		}, Snow_Background.#resize_debounce_ms);
+		}, Desert_Snow.#resize_debounce_ms);
 	};
 
 	// Pauses the loop while the scene and all elements with a pile are scrolled out of view
@@ -873,7 +873,7 @@ export default class Snow_Background extends HTMLElement {
 
 	// The app switched color mode: set the target, the loop animates toward it
 	#handle_color_mode = () => {
-		this.#day_target = Snow_Background.#read_day_target();
+		this.#day_target = Desert_Snow.#read_day_target();
 		if (this.#reduce_motion) this.#day_amount = this.#day_target;
 	};
 
@@ -899,7 +899,7 @@ export default class Snow_Background extends HTMLElement {
 		this.#next_pointer = null;
 		if (!next_pointer) {
 			// While it moves, some frames can still come without an event
-			if (this.#pointer && time_ms - this.#pointer.time > Snow_Background.#pointer_rest_ms) this.#pointer.speed_x = 0;
+			if (this.#pointer && time_ms - this.#pointer.time > Desert_Snow.#pointer_rest_ms) this.#pointer.speed_x = 0;
 			return;
 		}
 
@@ -911,7 +911,7 @@ export default class Snow_Background extends HTMLElement {
 			speed_x: 0
 		};
 		this.#pointer = pointer;
-		if (!from || pointer.time - from.time > Snow_Background.#pointer_gap_ms) {
+		if (!from || pointer.time - from.time > Desert_Snow.#pointer_gap_ms) {
 			this.#loose_snow = 0;
 			return;
 		}
@@ -925,9 +925,9 @@ export default class Snow_Background extends HTMLElement {
 		pointer.speed_x = distance_x / elapsed_s;
 
 		// Sideways and not too fast, the snow rolls together. Otherwise it just sprays.
-		const is_push = speed < Snow_Background.#spray_speed && Math.abs(distance_x) >= Math.abs(distance_y);
-		const spray = is_push ? Math.max(Snow_Background.#spray_min, speed / Snow_Background.#spray_speed) : 1;
-		const step_count = Math.ceil(distance / (Snow_Background.#sweep_radius / 2)) || 1;
+		const is_push = speed < Desert_Snow.#spray_speed && Math.abs(distance_x) >= Math.abs(distance_y);
+		const spray = is_push ? Math.max(Desert_Snow.#spray_min, speed / Desert_Snow.#spray_speed) : 1;
+		const step_count = Math.ceil(distance / (Desert_Snow.#sweep_radius / 2)) || 1;
 		let swept_area = 0;
 		let swept_pile = null;
 		for (let i = 1; i <= step_count; i++) {
@@ -937,14 +937,14 @@ export default class Snow_Background extends HTMLElement {
 
 			for (const pile of this.#piles) {
 				// Smaller for a small pile, otherwise pointing at the middle of a button would already clear its snow
-				const area = this.#sweep_snow(pile, x, y, Snow_Background.#sweep_radius * pile.scale, pointer.speed_x, spray);
+				const area = this.#sweep_snow(pile, x, y, Desert_Snow.#sweep_radius * pile.scale, pointer.speed_x, spray);
 				if (area === 0) continue;
 
 				swept_area += area;
 				swept_pile = pile;
 			}
 		}
-		if (is_push && swept_pile) this.#gather_snow(swept_pile, Snow_Background.#sticking_area(swept_area, distance_x));
+		if (is_push && swept_pile) this.#gather_snow(swept_pile, Desert_Snow.#sticking_area(swept_area, distance_x));
 	}
 
 	// An open hand hints that the snow can be played with
@@ -968,7 +968,7 @@ export default class Snow_Background extends HTMLElement {
 		for (const pile of this.#piles) {
 			// On the element itself the cursor stays as it is
 			if (x < pile.x || x > pile.x + pile.width || y > pile.y) continue;
-			if (y > this.#surface_y(pile, x) - Snow_Background.#hand_reach * pile.scale) return true;
+			if (y > this.#surface_y(pile, x) - Desert_Snow.#hand_reach * pile.scale) return true;
 		}
 
 		return false;
@@ -977,8 +977,8 @@ export default class Snow_Background extends HTMLElement {
 	//// Air
 
 	#build_air() {
-		this.#air_columns = Math.ceil(this.#view_width / Snow_Background.#air_cell) + 1;
-		this.#air_rows = Math.ceil(this.#view_height / Snow_Background.#air_cell) + 1;
+		this.#air_columns = Math.ceil(this.#view_width / Desert_Snow.#air_cell) + 1;
+		this.#air_rows = Math.ceil(this.#view_height / Desert_Snow.#air_cell) + 1;
 		const point_count = this.#air_columns * this.#air_rows;
 		this.#air_x = new Float32Array(point_count);
 		this.#air_y = new Float32Array(point_count);
@@ -991,8 +991,8 @@ export default class Snow_Background extends HTMLElement {
 	// The pointer drags the air around it along, less the farther away it is
 	#stir_air(x, y, moved_x, moved_y) {
 		if (moved_x === 0 && moved_y === 0) return;
-		const cell = Snow_Background.#air_cell;
-		const reach = Snow_Background.#stir_reach;
+		const cell = Desert_Snow.#air_cell;
+		const reach = Desert_Snow.#stir_reach;
 		// Twice the reach away there's only 2% left
 		const first_column = Math.max(0, Math.ceil((x - reach * 2) / cell));
 		const last_column = Math.min(this.#air_columns - 1, Math.floor((x + reach * 2) / cell));
@@ -1002,7 +1002,7 @@ export default class Snow_Background extends HTMLElement {
 		for (let row = first_row; row <= last_row; row++)
 			for (let column = first_column; column <= last_column; column++) {
 				const distance_squared = (column * cell - x) ** 2 + (row * cell - y) ** 2;
-				const share = Snow_Background.#stir_strength * Math.exp(-distance_squared / reach ** 2);
+				const share = Desert_Snow.#stir_strength * Math.exp(-distance_squared / reach ** 2);
 				const point = row * this.#air_columns + column;
 				this.#air_x[point] += moved_x * share;
 				this.#air_y[point] += moved_y * share;
@@ -1024,8 +1024,8 @@ export default class Snow_Background extends HTMLElement {
 
 	// Each point takes over the wind from where its air was a moment ago
 	#carry_air(delta_s) {
-		const cell = Snow_Background.#air_cell;
-		const kept = Math.exp(-delta_s / Snow_Background.#air_fade);
+		const cell = Desert_Snow.#air_cell;
+		const kept = Math.exp(-delta_s / Desert_Snow.#air_fade);
 		const next_x = this.#air_scratch_x;
 		const next_y = this.#air_scratch_y;
 
@@ -1056,7 +1056,7 @@ export default class Snow_Background extends HTMLElement {
 		const air_y = this.#air_y;
 		const pressure = this.#air_pressure.fill(0);
 
-		for (let round = 0; round < Snow_Background.#air_rounds; round++)
+		for (let round = 0; round < Desert_Snow.#air_rounds; round++)
 			for (let row = 1; row < last_row; row++)
 				for (let point = row * columns + 1; point < (row + 1) * columns - 1; point++) {
 					const outflow = (air_x[point + 1] - air_x[point - 1] + air_y[point + columns] - air_y[point - columns]) / 2;
@@ -1074,8 +1074,8 @@ export default class Snow_Background extends HTMLElement {
 	#sample_air(values, x, y) {
 		const columns = this.#air_columns;
 		// Just short of the last point, so there's always a next one to blend with
-		const grid_x = Snow_Background.#clamp(x / Snow_Background.#air_cell, 0, columns - 1.001);
-		const grid_y = Snow_Background.#clamp(y / Snow_Background.#air_cell, 0, this.#air_rows - 1.001);
+		const grid_x = Desert_Snow.#clamp(x / Desert_Snow.#air_cell, 0, columns - 1.001);
+		const grid_y = Desert_Snow.#clamp(y / Desert_Snow.#air_cell, 0, this.#air_rows - 1.001);
 		const column = Math.floor(grid_x);
 		const row = Math.floor(grid_y);
 		const right_share = grid_x - column;
@@ -1088,7 +1088,7 @@ export default class Snow_Background extends HTMLElement {
 
 	// Light things don't match the wind at once, their push_x and push_y ease toward it
 	#feel_air(particle, x, y, delta_s) {
-		const ease = Math.min(1, delta_s / Snow_Background.#air_lag);
+		const ease = Math.min(1, delta_s / Desert_Snow.#air_lag);
 		const wind_x = this.#air_moving ? this.#sample_air(this.#air_x, x, y) : 0;
 		const wind_y = this.#air_moving ? this.#sample_air(this.#air_y, x, y) : 0;
 		particle.push_x += (wind_x - particle.push_x) * ease;
@@ -1098,18 +1098,18 @@ export default class Snow_Background extends HTMLElement {
 	//// Flakes
 
 	#create_flake() {
-		const random_between = Snow_Background.#random_between;
+		const random_between = Desert_Snow.#random_between;
 		// 0 = far: small, slow and faint. 1 = near.
 		const depth = Math.random();
-		const layer_count = Snow_Background.#flake_layer_alphas.length;
+		const layer_count = Desert_Snow.#flake_layer_alphas.length;
 		return {
-			...Snow_Background.#create_chip(Snow_Background.#flake_radius_min + depth * (Snow_Background.#flake_radius_max - Snow_Background.#flake_radius_min)),
+			...Desert_Snow.#create_chip(Desert_Snow.#flake_radius_min + depth * (Desert_Snow.#flake_radius_max - Desert_Snow.#flake_radius_min)),
 			x: Math.random() * this.#view_width,
 			y: Math.random() * this.#view_height,
-			speed: Snow_Background.#fall_speed_min + depth * (Snow_Background.#fall_speed_max - Snow_Background.#fall_speed_min),
+			speed: Desert_Snow.#fall_speed_min + depth * (Desert_Snow.#fall_speed_max - Desert_Snow.#fall_speed_min),
 			layer: Math.min(layer_count - 1, Math.floor(depth * layer_count)),
 			// Slow, so at any moment a flake seems to fall along its own slightly tilted line
-			sway: random_between(0, Snow_Background.#sway_max),
+			sway: random_between(0, Desert_Snow.#sway_max),
 			sway_rate: random_between(0.3, 0.9),
 			sway_phase: random_between(0, Math.PI * 2),
 			push_x: 0,
@@ -1155,7 +1155,7 @@ export default class Snow_Background extends HTMLElement {
 
 		const is_last = pile.bottom >= this.#view_height;
 		if (is_last || !flake.has_landed)
-			this.#deposit_snow(pile, flake.x, Snow_Background.#flake_deposit, Snow_Background.#flake_deposit_reach);
+			this.#deposit_snow(pile, flake.x, Desert_Snow.#flake_deposit, Desert_Snow.#flake_deposit_reach);
 		flake.has_landed = true;
 
 		return is_last;
@@ -1236,7 +1236,7 @@ export default class Snow_Background extends HTMLElement {
 	}
 
 	#column_at(pile, x) {
-		return Snow_Background.#clamp(Math.round((x - pile.x) / pile.column_width), 0, pile.heights.length - 1);
+		return Desert_Snow.#clamp(Math.round((x - pile.x) / pile.column_width), 0, pile.heights.length - 1);
 	}
 
 	#column_height(pile, column) {
@@ -1246,7 +1246,7 @@ export default class Snow_Background extends HTMLElement {
 	// Blends the two columns around a position
 	#surface_y(pile, x) {
 		const last_column = pile.heights.length - 1;
-		const position = Snow_Background.#clamp((x - pile.x) / pile.column_width, 0, last_column);
+		const position = Desert_Snow.#clamp((x - pile.x) / pile.column_width, 0, last_column);
 		const column = Math.min(Math.floor(position), last_column - 1);
 		const share = position - column;
 		return pile.y - this.#column_height(pile, column) * (1 - share) - this.#column_height(pile, column + 1) * share;
@@ -1277,7 +1277,7 @@ export default class Snow_Background extends HTMLElement {
 
 	// Where neighbours differ too much, part of the excess moves to the lower one. The total stays the same.
 	#slide_snow(pile) {
-		const max_difference = Snow_Background.#max_slope * pile.column_width;
+		const max_difference = Desert_Snow.#max_slope * pile.column_width;
 		for (let i = 0; i < pile.settled.length - 1; i++) {
 			const difference = pile.settled[i] - pile.settled[i + 1];
 			const excess = Math.abs(difference) - max_difference;
@@ -1289,7 +1289,7 @@ export default class Snow_Background extends HTMLElement {
 	}
 
 	#settle_snow(pile, delta_s) {
-		const ease = Math.min(1, delta_s * Snow_Background.#settle_ease);
+		const ease = Math.min(1, delta_s * Desert_Snow.#settle_ease);
 		for (let i = 0; i < pile.heights.length; i++)
 			pile.heights[i] += (pile.settled[i] - pile.heights[i]) * ease;
 	}
@@ -1301,7 +1301,7 @@ export default class Snow_Background extends HTMLElement {
 	#sweep_snow(pile, x, y, radius, speed_x, spray) {
 		if (x < pile.x - radius || x > pile.x + pile.width + radius) return 0;
 
-		const random_between = Snow_Background.#random_between;
+		const random_between = Desert_Snow.#random_between;
 		// How far the circle's center is above the element
 		const height = pile.y - y;
 		const last_column = this.#column_at(pile, x + radius);
@@ -1316,7 +1316,7 @@ export default class Snow_Background extends HTMLElement {
 			if (height + half_height <= 0) continue;
 
 			const old_height = pile.heights[i];
-			const remaining = Math.max(Snow_Background.#sweep_leftover, height - half_height);
+			const remaining = Math.max(Desert_Snow.#sweep_leftover, height - half_height);
 			if (remaining >= old_height) continue;
 			pile.heights[i] = remaining;
 			pile.settled[i] = Math.min(pile.settled[i], remaining);
@@ -1324,13 +1324,13 @@ export default class Snow_Background extends HTMLElement {
 			// The larger the piece cut from this column, the likelier it throws something
 			const area = (old_height - remaining) * pile.column_width;
 			swept_area += area;
-			if (Math.random() < spray * area / Snow_Background.#area_per_clump) {
+			if (Math.random() < spray * area / Desert_Snow.#area_per_clump) {
 				// Squared: more small ones than large ones
 				const clump_radius = 1.4 + Math.random() ** 2 * 2.2;
-				const clump_speed_x = Snow_Background.#clamp(speed_x * 0.03, -70, 70) + random_between(-25, 25);
+				const clump_speed_x = Desert_Snow.#clamp(speed_x * 0.03, -70, 70) + random_between(-25, 25);
 				this.#throw_clump(column_x, pile.y - random_between(remaining, old_height), clump_radius, clump_speed_x, random_between(-60, 0));
 			}
-			if (Math.random() < spray * area / Snow_Background.#area_per_puff)
+			if (Math.random() < spray * area / Desert_Snow.#area_per_puff)
 				this.#throw_puff(column_x, pile.y - random_between(remaining, old_height));
 		}
 		return swept_area;
@@ -1339,9 +1339,9 @@ export default class Snow_Background extends HTMLElement {
 	//// Clumps
 
 	#throw_clump(x, y, radius, speed_x, speed_y) {
-		if (this.#clumps.length >= Snow_Background.#max_clumps) return;
+		if (this.#clumps.length >= Desert_Snow.#max_clumps) return;
 		this.#clumps.push({
-			...Snow_Background.#create_chip(radius),
+			...Desert_Snow.#create_chip(radius),
 			x: x,
 			y: y,
 			speed_x: speed_x,
@@ -1353,7 +1353,7 @@ export default class Snow_Background extends HTMLElement {
 		const flying = [];
 		for (const clump of this.#clumps) {
 			const from_y = clump.y;
-			clump.speed_y += Snow_Background.#fall_gravity(clump.radius) * delta_s;
+			clump.speed_y += Desert_Snow.#fall_gravity(clump.radius) * delta_s;
 			clump.x += clump.speed_x * delta_s;
 			clump.y += clump.speed_y * delta_s;
 			clump.angle += clump.spin * delta_s;
@@ -1376,17 +1376,17 @@ export default class Snow_Background extends HTMLElement {
 		}
 
 		this.#loose_snow += area;
-		const is_enough = this.#loose_snow >= Math.PI * Snow_Background.#ball_radius_min ** 2;
-		if (!is_enough || this.#balls.length >= Snow_Background.#max_balls) return;
+		const is_enough = this.#loose_snow >= Math.PI * Desert_Snow.#ball_radius_min ** 2;
+		if (!is_enough || this.#balls.length >= Desert_Snow.#max_balls) return;
 		this.#loose_snow = 0;
 		this.#balls.push(this.#create_ball(pile, this.#pointer.x, this.#pointer.speed_x));
 	}
 
 	#create_ball(pile, x, speed_x) {
-		const radius = Snow_Background.#ball_radius_min;
+		const radius = Desert_Snow.#ball_radius_min;
 		// How far each of the outline's points is from the center, 1 = one radius. See #trace_ball()
 		const outline = [];
-		for (let i = 0; i < 8; i++) outline.push(Snow_Background.#random_between(1, 1.18));
+		for (let i = 0; i < 8; i++) outline.push(Desert_Snow.#random_between(1, 1.18));
 		return {
 			// The one below it, null while there's none
 			pile: pile,
@@ -1418,7 +1418,7 @@ export default class Snow_Background extends HTMLElement {
 	#find_held_ball() {
 		if (!this.#pointer) return null;
 		let held_ball = null;
-		let shortest = Snow_Background.#ball_reach;
+		let shortest = Desert_Snow.#ball_reach;
 		for (const ball of this.#balls) {
 			const distance = this.#pointer_distance(ball);
 			if (distance >= shortest || ball.sunk > 0) continue;
@@ -1430,7 +1430,7 @@ export default class Snow_Background extends HTMLElement {
 
 	#move_balls(delta_s) {
 		const held_ball = this.#find_held_ball();
-		const reach = Snow_Background.#ball_reach;
+		const reach = Desert_Snow.#ball_reach;
 		const area = this.#pile_area;
 		const kept = [];
 		for (const ball of this.#balls) {
@@ -1456,27 +1456,27 @@ export default class Snow_Background extends HTMLElement {
 	#roll_ball(ball, grip, delta_s) {
 		const from_x = ball.x;
 		const pointer_speed_x = grip > 0 ? this.#pointer.speed_x : 0;
-		ball.speed_x += (pointer_speed_x - ball.speed_x) * grip * Math.min(1, delta_s / Snow_Background.#ball_lag);
+		ball.speed_x += (pointer_speed_x - ball.speed_x) * grip * Math.min(1, delta_s / Desert_Snow.#ball_lag);
 		ball.x += ball.speed_x * delta_s;
 		ball.angle += (ball.x - from_x) / ball.radius;
 
 		// Close to the pointer it cuts through the snow in its way. By itself it rolls over it.
 		if (grip === 1 && ball.x !== from_x) {
 			for (const pile of this.#piles) {
-				const swept_area = this.#sweep_snow(pile, ball.x, ball.y, ball.radius, ball.speed_x, Snow_Background.#spray_min);
-				this.#grow_ball(ball, Snow_Background.#sticking_area(swept_area, ball.x - from_x), pile.ball_radius_max);
+				const swept_area = this.#sweep_snow(pile, ball.x, ball.y, ball.radius, ball.speed_x, Desert_Snow.#spray_min);
+				this.#grow_ball(ball, Desert_Snow.#sticking_area(swept_area, ball.x - from_x), pile.ball_radius_max);
 			}
 		}
 
 		const footing = this.#find_footing(ball);
 		ball.pile = footing.pile;
 		if (ball.y < footing.y) {
-			ball.speed_y += Snow_Background.#fall_gravity(ball.radius) * delta_s;
+			ball.speed_y += Desert_Snow.#fall_gravity(ball.radius) * delta_s;
 			ball.y = Math.min(footing.y, ball.y + ball.speed_y * delta_s);
 			if (ball.y < footing.y) return;
 
 			// It landed. After a long fall it breaks.
-			if (ball.speed_y > Snow_Background.#ball_burst_speed) this.#burst_ball(ball, ball.speed_x);
+			if (ball.speed_y > Desert_Snow.#ball_burst_speed) this.#burst_ball(ball, ball.speed_x);
 			ball.speed_y = 0;
 			return;
 		}
@@ -1484,8 +1484,8 @@ export default class Snow_Background extends HTMLElement {
 		// Eases up, so a steep bank doesn't make it jump
 		ball.y += (footing.y - ball.y) * Math.min(1, delta_s * 20);
 		ball.speed_y = 0;
-		ball.speed_x -= footing.tilt * Snow_Background.#ball_slope_pull * delta_s;
-		ball.speed_x *= Math.exp(-(1 - grip) * delta_s / Snow_Background.#ball_roll_seconds);
+		ball.speed_x -= footing.tilt * Desert_Snow.#ball_slope_pull * delta_s;
+		ball.speed_x *= Math.exp(-(1 - grip) * delta_s / Desert_Snow.#ball_roll_seconds);
 		// Slow and on nearly level snow it stays put
 		if (pointer_speed_x === 0 && Math.abs(ball.speed_x) < 8 && Math.abs(footing.tilt) < 0.5) ball.speed_x = 0;
 		this.#pick_up_snow(ball, from_x);
@@ -1496,7 +1496,7 @@ export default class Snow_Background extends HTMLElement {
 		tilt says where that is, from -1 (the ball's left side) over 0 (right below) to 1 (its right side).
 	*/
 	#find_footing(ball) {
-		const column_width = Snow_Background.#column_width;
+		const column_width = Desert_Snow.#column_width;
 		const reach = Math.floor(ball.radius / column_width);
 		const footing = {pile: null, y: Infinity, tilt: 0};
 		for (const pile of this.#piles) {
@@ -1521,12 +1521,12 @@ export default class Snow_Background extends HTMLElement {
 		const last_column = this.#column_at(pile, Math.max(from_x, ball.x));
 		let area = 0;
 		for (let i = this.#column_at(pile, Math.min(from_x, ball.x)); i < last_column; i++) {
-			const layer = Snow_Background.#clamp(pile.heights[i] - Snow_Background.#sweep_leftover, 0, Snow_Background.#ball_layer);
+			const layer = Desert_Snow.#clamp(pile.heights[i] - Desert_Snow.#sweep_leftover, 0, Desert_Snow.#ball_layer);
 			pile.heights[i] -= layer;
 			pile.settled[i] = Math.min(pile.settled[i], pile.heights[i]);
 			area += layer * pile.column_width;
 		}
-		this.#grow_ball(ball, area * Snow_Background.#ball_gain, pile.ball_radius_max);
+		this.#grow_ball(ball, area * Desert_Snow.#ball_gain, pile.ball_radius_max);
 	}
 
 	// Lying still, it breaks under its own weight after a while: the larger it is for its pile, the sooner
@@ -1539,10 +1539,10 @@ export default class Snow_Background extends HTMLElement {
 		}
 
 		ball.rest_seconds += delta_s;
-		if (ball.rest_seconds * ball.radius / ball.pile.ball_radius_max < Snow_Background.#ball_rest_seconds) return;
+		if (ball.rest_seconds * ball.radius / ball.pile.ball_radius_max < Desert_Snow.#ball_rest_seconds) return;
 
 		// A bunch of clumps off each side
-		const random_between = Snow_Background.#random_between;
+		const random_between = Desert_Snow.#random_between;
 		const clump_count = Math.ceil(ball.radius / 3);
 		for (const side of [-1, 1])
 			for (let i = 0; i < clump_count; i++) {
@@ -1560,19 +1560,19 @@ export default class Snow_Background extends HTMLElement {
 	*/
 	#sink_ball(ball, delta_s) {
 		const pile = ball.pile;
-		const ease = Math.min(1, delta_s * Snow_Background.#ball_sink_ease);
+		const ease = Math.min(1, delta_s * Desert_Snow.#ball_sink_ease);
 		const share = (1 - ball.sunk) * ease;
 		ball.sunk += share;
 		if (ball.sunk > 0.98) ball.sunk = 1;
 
 		// A ball that hangs over a rounded end slumps onto the element
-		const corner = Snow_Background.#pile_corner * pile.scale;
+		const corner = Desert_Snow.#pile_corner * pile.scale;
 		const first_x = pile.round_left ? pile.x + corner : -Infinity;
 		const last_x = pile.round_right ? pile.x + pile.width - corner : Infinity;
-		ball.x += (Snow_Background.#clamp(ball.x, first_x, last_x) - ball.x) * ease;
+		ball.x += (Desert_Snow.#clamp(ball.x, first_x, last_x) - ball.x) * ease;
 
 		// The area under #deposit_snow()'s bump is its height times its reach
-		const reach = ball.radius * Snow_Background.#ball_pile_reach;
+		const reach = ball.radius * Desert_Snow.#ball_pile_reach;
 		this.#deposit_snow(pile, ball.x, Math.PI * ball.radius ** 2 * share / reach, reach, true);
 	}
 
@@ -1587,7 +1587,7 @@ export default class Snow_Background extends HTMLElement {
 				const first_area = Math.PI * first.radius ** 2;
 				const second_area = Math.PI * second.radius ** 2;
 				const speed_x = (first.speed_x * first_area + second.speed_x * second_area) / (first_area + second_area);
-				const is_burst = Math.abs(first.speed_x - second.speed_x) > Snow_Background.#ball_burst_speed;
+				const is_burst = Math.abs(first.speed_x - second.speed_x) > Desert_Snow.#ball_burst_speed;
 				this.#balls.splice(this.#balls.indexOf(second), 1);
 				if (is_burst) {
 					this.#balls.splice(this.#balls.indexOf(first), 1);
@@ -1595,15 +1595,15 @@ export default class Snow_Background extends HTMLElement {
 					this.#burst_ball(second, speed_x);
 				} else {
 					first.speed_x = speed_x;
-					this.#grow_ball(first, second_area, Snow_Background.#ball_radius_max);
+					this.#grow_ball(first, second_area, Desert_Snow.#ball_radius_max);
 				}
 				return;
 			}
 	}
 
 	#burst_ball(ball, speed_x) {
-		const random_between = Snow_Background.#random_between;
-		const clump_count = Math.ceil(Math.PI * ball.radius ** 2 / Snow_Background.#ball_burst_area);
+		const random_between = Desert_Snow.#random_between;
+		const clump_count = Math.ceil(Math.PI * ball.radius ** 2 / Desert_Snow.#ball_burst_area);
 		for (let i = 0; i < clump_count; i++) {
 			// From a random spot inside the ball, away from its center
 			const angle = Math.random() * Math.PI * 2;
@@ -1621,10 +1621,10 @@ export default class Snow_Background extends HTMLElement {
 	//// Powder
 
 	#throw_powder(x, y, drift_x, speed_y) {
-		if (this.#powder.length >= Snow_Background.#max_powder) return;
-		const random_between = Snow_Background.#random_between;
+		if (this.#powder.length >= Desert_Snow.#max_powder) return;
+		const random_between = Desert_Snow.#random_between;
 		this.#powder.push({
-			...Snow_Background.#create_chip(random_between(0.7, 1.7)),
+			...Desert_Snow.#create_chip(random_between(0.7, 1.7)),
 			x: x,
 			y: y - random_between(0, 3),
 			drift_x: drift_x * random_between(0.6, 1.4),
@@ -1632,15 +1632,15 @@ export default class Snow_Background extends HTMLElement {
 			push_x: 0,
 			push_y: 0,
 			age: 0,
-			life: random_between(Snow_Background.#powder_life_min, Snow_Background.#powder_life_max)
+			life: random_between(Desert_Snow.#powder_life_min, Desert_Snow.#powder_life_max)
 		});
 	}
 
 	// Swept powder comes off in small groups, with gaps between them
 	#throw_puff(x, y) {
-		const random_between = Snow_Background.#random_between;
+		const random_between = Desert_Snow.#random_between;
 		const speed_y = random_between(-35, -5);
-		const grain_count = Math.ceil(Math.random() * Snow_Background.#puff_size);
+		const grain_count = Math.ceil(Math.random() * Desert_Snow.#puff_size);
 		for (let i = 0; i < grain_count; i++)
 			this.#throw_powder(x + random_between(-9, 9), y - random_between(0, 8), random_between(-10, 10), speed_y + random_between(-5, 5));
 	}
@@ -1648,15 +1648,15 @@ export default class Snow_Background extends HTMLElement {
 	#blow_powder(delta_s) {
 		// Gusts: every few seconds one high spot of a pile gives off a trail of powder
 		this.#gust_countdown -= delta_s;
-		if (this.#gust_countdown < -Snow_Background.#gust_seconds) {
-			this.#gust_countdown = Snow_Background.#random_between(Snow_Background.#gust_gap_min, Snow_Background.#gust_gap_max);
+		if (this.#gust_countdown < -Desert_Snow.#gust_seconds) {
+			this.#gust_countdown = Desert_Snow.#random_between(Desert_Snow.#gust_gap_min, Desert_Snow.#gust_gap_max);
 			this.#gust_spot = null;
 		} else if (this.#gust_countdown < 0) {
 			// A new one for every gust, or when the element is gone
 			if (!this.#piles.includes(this.#gust_spot?.pile)) this.#gust_spot = this.#find_high_spot();
-			if (Math.random() < Snow_Background.#gust_powder * delta_s) {
-				const x = this.#gust_spot.x + Snow_Background.#random_between(-12, 12);
-				this.#throw_powder(x, this.#surface_y(this.#gust_spot.pile, x), Snow_Background.#gust_speed, Snow_Background.#random_between(-12, 0));
+			if (Math.random() < Desert_Snow.#gust_powder * delta_s) {
+				const x = this.#gust_spot.x + Desert_Snow.#random_between(-12, 12);
+				this.#throw_powder(x, this.#surface_y(this.#gust_spot.pile, x), Desert_Snow.#gust_speed, Desert_Snow.#random_between(-12, 0));
 			}
 		}
 
@@ -1666,7 +1666,7 @@ export default class Snow_Background extends HTMLElement {
 		const x = pile.x + Math.random() * pile.width;
 		const y = this.#surface_y(pile, x);
 		const wind = this.#sample_air(this.#air_x, x, y);
-		if (Math.abs(wind) > Snow_Background.#powder_lift_wind) this.#throw_powder(x, y, 0, Snow_Background.#random_between(-25, -5));
+		if (Math.abs(wind) > Desert_Snow.#powder_lift_wind) this.#throw_powder(x, y, 0, Desert_Snow.#random_between(-25, -5));
 	}
 
 	// The highest of a few random spots, so it varies between gusts
@@ -1687,7 +1687,7 @@ export default class Snow_Background extends HTMLElement {
 			if (grain.age >= grain.life) continue;
 
 			this.#feel_air(grain, grain.x, grain.y, delta_s);
-			grain.speed_y += Snow_Background.#powder_gravity * delta_s;
+			grain.speed_y += Desert_Snow.#powder_gravity * delta_s;
 			grain.x += (grain.drift_x + grain.push_x) * delta_s;
 			grain.y += (grain.speed_y + grain.push_y) * delta_s;
 			grain.angle += grain.spin * delta_s;
@@ -1705,14 +1705,14 @@ export default class Snow_Background extends HTMLElement {
 		// On a long page they may still be below the window. None starts higher than at 80% of the parent.
 		if (this.#parent_top + this.#view_height * 0.8 > window.innerHeight) return;
 
-		const clamp = Snow_Background.#clamp;
+		const clamp = Desert_Snow.#clamp;
 		const target_x = this.#pointer ? clamp(this.#pointer.x / this.#view_width * 2 - 1, -1, 1) : 0;
 		const target_y = this.#pointer ? clamp(this.#pointer.y / this.#view_height * 2 - 1, -1, 1) : 0;
 
 		// Close enough, otherwise it would go on redrawing the scene for nothing
 		if (Math.abs(target_x - this.#shift_x) + Math.abs(target_y - this.#shift_y) < 0.005) return;
 
-		const ease = Math.min(1, delta_s * Snow_Background.#parallax_ease);
+		const ease = Math.min(1, delta_s * Desert_Snow.#parallax_ease);
 		this.#shift_x += (target_x - this.#shift_x) * ease;
 		this.#shift_y += (target_y - this.#shift_y) * ease;
 		this.#is_scene_drawn = false;
@@ -1722,7 +1722,7 @@ export default class Snow_Background extends HTMLElement {
 	#dune_crest_y(layer, x) {
 		const u = (x + this.#shift_x * layer.parallax) / 1000;
 		const wave = 0.65 * Math.sin(u * layer.frequency_1 * Math.PI + layer.phase_1) + 0.35 * Math.sin(u * layer.frequency_2 * Math.PI + layer.phase_2);
-		const offset_y = -this.#shift_y * layer.parallax * Snow_Background.#vertical_ratio;
+		const offset_y = -this.#shift_y * layer.parallax * Desert_Snow.#vertical_ratio;
 
 		return this.#view_height * (layer.base - layer.amplitude * wave) + offset_y;
 	}
@@ -1743,10 +1743,10 @@ export default class Snow_Background extends HTMLElement {
 	}
 
 	#blend_palette() {
-		const amount = Snow_Background.#ease_in_out(this.#day_amount);
+		const amount = Desert_Snow.#ease_in_out(this.#day_amount);
 		this.#palette = {};
 		for (const [name, night_color] of Object.entries(this.#night_theme))
-			this.#palette[name] = Snow_Background.#to_css(Snow_Background.#mix_color(night_color, Snow_Background.#day_theme[name], amount));
+			this.#palette[name] = Desert_Snow.#to_css(Desert_Snow.#mix_color(night_color, Desert_Snow.#day_theme[name], amount));
 		this.#palette_day_amount = this.#day_amount;
 	}
 
@@ -1758,13 +1758,13 @@ export default class Snow_Background extends HTMLElement {
 		context.fillStyle = sky;
 		context.fillRect(0, 0, this.#view_width, this.#view_height);
 
-		for (const layer of Snow_Background.#dune_layers) this.#draw_dune(layer);
+		for (const layer of Desert_Snow.#dune_layers) this.#draw_dune(layer);
 		this.#is_scene_drawn = true;
 	}
 
 	#draw_dune(layer) {
 		const context = this.#scene_context;
-		const step = Snow_Background.#dune_step;
+		const step = Desert_Snow.#dune_step;
 
 		context.beginPath();
 		context.moveTo(0, this.#dune_crest_y(layer, 0));
@@ -1790,11 +1790,11 @@ export default class Snow_Background extends HTMLElement {
 		context.fillStyle = this.#palette.flake;
 
 		// One path per layer: far fewer fill() calls than one per flake
-		for (const [layer, alpha] of Snow_Background.#flake_layer_alphas.entries()) {
+		for (const [layer, alpha] of Desert_Snow.#flake_layer_alphas.entries()) {
 			context.globalAlpha = alpha;
 			context.beginPath();
 			for (const flake of this.#flakes)
-				if (flake.layer === layer) Snow_Background.#add_chip(context, flake, flake.x, flake.y);
+				if (flake.layer === layer) Desert_Snow.#add_chip(context, flake, flake.x, flake.y);
 			context.fill();
 		}
 	}
@@ -1818,14 +1818,14 @@ export default class Snow_Background extends HTMLElement {
 
 		context.fillStyle = this.#palette.snow;
 		context.beginPath();
-		for (const clump of this.#clumps) Snow_Background.#add_chip(context, clump, clump.x, clump.y);
+		for (const clump of this.#clumps) Desert_Snow.#add_chip(context, clump, clump.x, clump.y);
 		context.fill();
 
 		// Each grain fades on its own, so each needs its own fill
 		for (const grain of this.#powder) {
 			context.globalAlpha = 1 - grain.age / grain.life;
 			context.beginPath();
-			Snow_Background.#add_chip(context, grain, grain.x, grain.y);
+			Desert_Snow.#add_chip(context, grain, grain.x, grain.y);
 			context.fill();
 		}
 		context.restore();
@@ -1842,7 +1842,7 @@ export default class Snow_Background extends HTMLElement {
 		const inset = Math.max(0, -pile.start) + 1;
 		context.save();
 		context.beginPath();
-		context.rect(inset, 0, pile.width - inset * 2, Snow_Background.#pile_lip * 2);
+		context.rect(inset, 0, pile.width - inset * 2, Desert_Snow.#pile_lip * 2);
 		context.clip();
 		context.translate(0, 2);
 		this.#trace_pile(pile);
@@ -1850,7 +1850,7 @@ export default class Snow_Background extends HTMLElement {
 		context.fill();
 		context.restore();
 
-		const shading = context.createLinearGradient(0, -Snow_Background.#pile_depth * pile.scale, 0, Snow_Background.#pile_lip);
+		const shading = context.createLinearGradient(0, -Desert_Snow.#pile_depth * pile.scale, 0, Desert_Snow.#pile_lip);
 		shading.addColorStop(0.6, this.#palette.snow);
 		shading.addColorStop(1, this.#palette.snow_shade);
 		this.#trace_pile(pile);
@@ -1914,12 +1914,12 @@ export default class Snow_Background extends HTMLElement {
 		const context = this.#pile_context;
 		const area = this.#pile_area;
 		const center_y = ball.y + radius * 2 * sunk;
-		const half_height = radius * (1 + Math.PI / Snow_Background.#ball_pile_reach * sunk);
+		const half_height = radius * (1 + Math.PI / Desert_Snow.#ball_pile_reach * sunk);
 
 		// Each side grows to 2.5 radii, or up to a rounded end if that's closer
 		const full_width = radius * 2.5;
-		const left_room = pile.round_left ? Snow_Background.#clamp(ball.x - pile.x, 0, full_width) : full_width;
-		const right_room = pile.round_right ? Snow_Background.#clamp(pile.x + pile.width - ball.x, 0, full_width) : full_width;
+		const left_room = pile.round_left ? Desert_Snow.#clamp(ball.x - pile.x, 0, full_width) : full_width;
+		const right_room = pile.round_right ? Desert_Snow.#clamp(pile.x + pile.width - ball.x, 0, full_width) : full_width;
 		const left_width = radius + (left_room - radius) * sunk ** 2;
 		const right_width = radius + (right_room - radius) * sunk ** 2;
 
@@ -1961,6 +1961,6 @@ export default class Snow_Background extends HTMLElement {
 	}
 }
 
-customElements.define("x-snow-background", Snow_Background);
+customElements.define("x-background-desert-snow", Desert_Snow);
 
-window.x["Snow_Background"] = Snow_Background;
+window.x["Desert_Snow"] = Desert_Snow;
