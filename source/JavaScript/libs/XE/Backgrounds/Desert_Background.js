@@ -122,6 +122,9 @@ export default class Desert_Background extends HTMLElement {
 					height: 100%;
 
 					pointer-events: none;
+
+					/* As the scroll anchor, the canvas would let the text jump when something above the viewport grows */
+					overflow-anchor: none;
 				}
 			</style>
 
