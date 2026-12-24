@@ -498,6 +498,11 @@
 		"ru": "Номер телефона",
 		"uz": "Telefon raqami"
 	},
+	"phone_number_invalid": {
+		"en": "Invalid phone number",
+		"uz": "Telefon raqami noto'g'ri",
+		"ru": "Неверный номер телефона"
+	},
 	"create_user": {
 		"en": "Create user",
 		"ru": "Создать пользователя",
