@@ -5,6 +5,7 @@ if __name__ != "__main__":
 	decimal_pattern = re.compile(r"-?[0-9]+(?:\.([0-9]+))?")
 
 	def string_to_decimal(value, maximum_fraction_digits=None):
+		if isinstance(value, Decimal): return value
 		if not isinstance(value, str): return False
 
 
