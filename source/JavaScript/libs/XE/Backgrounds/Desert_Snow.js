@@ -1,8 +1,8 @@
 /*
 	<x-background-desert-snow>: snowy night in dark mode, pale winter day in light mode.
 	The pointer stirs the air, so flakes swirl in its wake. Snow piles up on the elements you choose, like
-	the footer or a row of buttons, where gusts blow powder off it. Pushed slowly it rolls into a snowball,
-	swept fast it sprays.
+	the footer or a row of buttons, where gusts blow powder off it. Below them it doesn't snow. Pushed slowly
+	the snow rolls into a snowball, swept fast it sprays.
 
 	Usage:
 		import Desert_Snow from "/JavaScript/libs/XE/Backgrounds/Desert_Snow.js";
@@ -22,6 +22,8 @@
 		pile_elements: an array of selectors (or elements). Every element they match gets a pile of snow on its
 		top edge, so "nav#main_nav > button" puts one on each button. None by default.
 		The elements are only measured, never changed, and stay clickable. They can join or leave the page later.
+		No flakes fall below them, so an element as wide as the page keeps the snow off everything below it.
+		The snow keeps growing, up to #pile_depth on a wide element, and covers what's right above the element.
 		The snow is drawn right above the parent's content. Elements inside the fixed header or the menu
 		are above that, so they don't show any.
 		While the pointer is near the snow, the parent's cursor is an open hand.
@@ -42,11 +44,14 @@
 
 	How a pile works:
 		It's a height map: one snow depth for every few pixels of the element's top edge.
-		- A landing flake adds a small bump to settled. The deeper the snow, the smaller the bump.
+		- A flake ends at the first element it lands on and adds a small bump to settled there. The deeper the snow,
+			the smaller the bump. What's below that element still gets a part of it, as if the wind blew some in.
+		- The snow on an element below another one only gets as high as fits in between, see #headroom().
 		- #slide_snow() moves snow downhill where the slope is too steep.
 		- heights is what gets drawn. It eases toward settled, so bumps grow instead of popping in.
-		- The pointer is a circle that carves both. Part of what it removes flies off: clumps, which fall and
-			add a little snow back where they land, and powder, which floats on the wind and fades.
+		- The pointer is a circle that carves both. In deep snow what's above the circle breaks off in a slope.
+			Part of what it removes flies off: clumps, which fall and add a little snow back where they land, and
+			powder, which floats on the wind and fades.
 		- A narrow element, like a button, gets a smaller pile: scale says how small. The pointer's circle is
 			the same everywhere.
 
@@ -59,7 +64,8 @@
 			touching the snow with its left side means that the ground rises there, so it rolls to the right.
 		- It takes a thin layer of the snow it rolls over along. That adds to its area, not to its radius,
 			so a large ball grows slower than a small one.
-		- Snow that's higher than its underside is in its way, #plow_snow() clears that.
+		- It rolls on top of the snow. #plow_snow() clears what it can't climb. If the pointer is deep in the
+			snow, that's how it pushes the ball through.
 		- Two balls that meet push each other. A much smaller one becomes part of the larger one.
 		- One that lies still for a while breaks: clumps fly off both sides and the rest sinks into a wide pile.
 			The larger it is for its pile, the sooner that happens.
@@ -94,19 +100,22 @@ export default class Desert_Snow extends HTMLElement {
 
 	// Piles
 	static #column_width = 4; // pixels between height map entries, roughly
-	static #pile_depth = 38; // pixels, the deepest the snow gets
-	static #full_pile_width = 380; // pixels, narrower elements get smaller piles
-	static #start_fill = 0.35; // how full a pile is at the start (0–1)
-	static #still_fill = 0.8; // how full it is with reduced motion, where it can't grow
-	static #flake_deposit = 4; // height of the bump one flake adds to bare ground
-	static #flake_deposit_reach = 28; // pixels to each side
-	static #max_slope = 0.55; // height difference per pixel before the snow slides
+	static #pile_depth = 110; // pixels, the deepest the snow gets
+	static #full_pile_width = 650; // pixels, narrower elements get smaller piles
+	static #start_fill = 0.2; // how full a pile is at the start (0–1)
+	static #still_fill = 0.4; // how full it is with reduced motion, where it can't grow
+	static #flake_deposit = 2; // height of the bump one flake adds to bare ground
+	static #flake_deposit_reach = 75; // pixels to each side
+	static #sheltered_share = 0.3; // share of that bump for an element below the one the flake landed on (0–1)
+	static #max_slope = 0.65; // height difference per pixel before the snow slides
 	static #settle_ease = 3; // how quickly the drawn pile catches up
 	static #pile_fade_seconds = 0.5; // how long the snow takes to fade in when an element shows up
 	static #pile_overhang = 3; // pixels past the element's sides
-	static #pile_corner = 20; // corner radius of a pile's ends
+	static #pile_corner = 20; // pixels, how wide the rounded ends of a pile are at least
+	static #deep_corner = 0.8; // and at least this share of the depth
 	static #pile_lip = 9; // room for the snow hanging over the element's edge
-	static #pile_headroom = 130; // room above the highest element for its pile, snowballs and flying clumps
+	static #pile_shade = 0.6; // the lower part of a pile that gets darker, as a share of its height
+	static #pile_headroom = 200; // room above the highest element for its pile, snowballs and flying clumps
 	static #window_margin = 128; // pixels above and below the window that are ready before they scroll into view
 
 	// Powder
@@ -126,6 +135,7 @@ export default class Desert_Snow extends HTMLElement {
 	static #hand_radius = 12; // pixels around the pointer, what this circle touches gets swept or pushed
 	static #hand_reach = 20; // pixels above the snow where the cursor becomes a hand
 	static #sweep_leftover = 1; // pixels of snow that stick to the element
+	static #break_slope = 0.8; // height per pixel, how steep snow is where it breaks off above the pointer or a ball
 	static #spray_speed = 900; // pixels per second, slower pushes roll snowballs
 	static #spray_min = 0.25; // share of the full spray that slow pushes still throw (0–1)
 
@@ -144,11 +154,14 @@ export default class Desert_Snow extends HTMLElement {
 	static #ball_gain = 1.6; // how much it grows for every pixel it takes, above 1 so thin snow is worth rolling too
 	static #push_gap = 3; // pixels between the pointer and the ball it pushes
 	static #push_lag = 0.08; // seconds a ball takes to follow the pointer
+	static #push_speed = 1000; // pixels per second, the fastest the pointer gets a ball to roll
 	static #push_reach = 100; // pixels the pointer can get ahead of the ball before it loses it
 	static #push_turn = 4; // pixels back that count as turning around, less is just an unsteady hand
 	static #ball_roll_seconds = 0.7; // how long a ball keeps rolling without the pointer
 	static #ball_slope_pull = 500; // pixels per second squared, downhill
-	static #ball_climb = 0.3; // pixels up or down for every pixel it rolls through deep snow
+	static #ball_climb = 0.1; // pixels up for every pixel it rolls through deep snow by itself
+	static #push_climb = 0.5; // pixels up or down for every pixel the pointer pushes it
+	static #push_sight = 40; // pixels in front of a pushed ball where the snow says how deep the pointer is in it
 	static #ball_burst_speed = 350; // pixels per second, a ball that falls faster than this bursts when it lands
 	static #ball_burst_area = 60; // pixels of a bursting ball that become one clump
 	static #ball_merge_ratio = 0.5; // a ball with less than this share of another one's radius becomes part of it
@@ -434,6 +447,8 @@ export default class Desert_Snow extends HTMLElement {
 	*/
 	#pile_by_element = new Map();
 	#piles = [];
+	// Where they were when #update_shelter() last ran
+	#pile_layout = '';
 	// Where the piles' canvas is: { left, top, width, height }
 	#pile_area = null;
 	// What falls below this has left the page
@@ -656,6 +671,54 @@ export default class Desert_Snow extends HTMLElement {
 			else pile.opacity = 0;
 
 		this.#place_pile_canvas();
+
+		// Rounded, because scrolling changes the last digits
+		const layout = [this.#view_width, this.#view_height];
+		for (const pile of this.#piles) layout.push(Math.round(pile.x), Math.round(pile.y), Math.round(pile.width));
+		const pile_layout = layout.join();
+		if (pile_layout === this.#pile_layout) return;
+
+		this.#pile_layout = pile_layout;
+		this.#update_shelter();
+	}
+
+	/*
+		A flake ends at the first element it lands on, so it doesn't snow below that. The flakes that are already
+		there when an element shows up or moves have to go too. This also works out how much room there is for the
+		snow between two elements.
+	*/
+	#update_shelter() {
+		for (const flake of this.#flakes) {
+			// With reduced motion none come in from the top, so the ones that aren't below an element any more come back
+			const was_gone = flake.has_landed && !this.#reduce_motion;
+			flake.has_landed = was_gone || this.#is_sheltered(flake.x, flake.y);
+		}
+
+		for (const pile of this.#piles)
+			for (let i = 0; i < pile.heights.length; i++)
+				pile.headrooms[i] = this.#headroom(pile.x + i * pile.column_width, pile.y);
+	}
+
+	// Whether an element with a pile is above this point
+	#is_sheltered(x, y) {
+		for (const pile of this.#piles)
+			if (y > pile.y && x > pile.x && x < pile.x + pile.width) return true;
+
+		return false;
+	}
+
+	// How high the snow can get before it reaches the lower end of an element with a pile that's above it
+	#headroom(x, y) {
+		let headroom = Infinity;
+		for (const pile of this.#piles) {
+			if (pile.bottom > y + 1) continue;
+
+			// Beside that element it slopes up. Not right away, so it doesn't fill the gaps in a row of buttons.
+			const distance = Math.max(0, pile.x - x - 20, x - pile.x - pile.width - 20);
+			headroom = Math.min(headroom, (y - pile.bottom) * 0.8 + distance * Desert_Snow.#max_slope);
+		}
+
+		return Math.max(Desert_Snow.#sweep_leftover, headroom);
 	}
 
 	// Returns false if the element can't be seen: hidden, not faded in yet or beside the page
@@ -708,6 +771,8 @@ export default class Desert_Snow extends HTMLElement {
 		pile.ball_radius_max = Math.min(Desert_Snow.#ball_radius_max, pile.width * Desert_Snow.#ball_width_share);
 
 		this.#build_height_map(pile, Math.min(1, pile.scale / previous_scale));
+		// Makes #update_piles() work out its headrooms again
+		this.#pile_layout = '';
 	}
 
 	/*
@@ -766,12 +831,12 @@ export default class Desert_Snow extends HTMLElement {
 		const start_fill = this.#reduce_motion ? Desert_Snow.#still_fill : Desert_Snow.#start_fill;
 		const phases = pile.phases;
 		const previous = pile.settled;
-		const corner = Desert_Snow.#pile_corner * pile.scale;
 
 		pile.column_width = pile.width / (column_count - 1);
 		pile.settled = [];
 		pile.depth_limits = [];
-		pile.edge_scales = [];
+		pile.headrooms = [];
+		pile.edge_distances = [];
 
 		for (let i = 0; i < column_count; i++) {
 			const x = i * pile.column_width;
@@ -780,17 +845,17 @@ export default class Desert_Snow extends HTMLElement {
 			const wave = 0.74 + 0.17 * Math.sin(x / 150 + phases[0]) + 0.09 * Math.sin(x / 53 + phases[1]);
 			const depth_limit = Desert_Snow.#pile_depth * pile.scale * wave;
 			pile.depth_limits.push(depth_limit);
+			pile.headrooms.push(Infinity);
 
 			if (previous.length > 0) {
 				const height = previous[Math.round(i / (column_count - 1) * (previous.length - 1))];
 				pile.settled.push(Math.min(height, Math.max(depth_limit, height * shrink)));
 			} else pile.settled.push(depth_limit * start_fill);
 
-			// Quarter circle at each rounded end
-			let edge_distance = corner;
+			let edge_distance = Infinity;
 			if (pile.round_left) edge_distance = Math.min(edge_distance, x);
 			if (pile.round_right) edge_distance = Math.min(edge_distance, Math.max(0, pile.width - x));
-			pile.edge_scales.push(Math.sqrt(1 - (1 - edge_distance / corner) ** 2));
+			pile.edge_distances.push(edge_distance);
 		}
 
 		pile.heights = pile.settled.slice();
@@ -854,13 +919,15 @@ export default class Desert_Snow extends HTMLElement {
 		const state = [this.#view_width, this.#view_height, this.#pixel_ratio, this.#day_amount, this.#pile_area?.top];
 		for (const pile of this.#piles) {
 			pile.opacity = 1;
-			state.push(pile.x, pile.y, pile.width);
+			state.push(pile.x, pile.y, pile.width, pile.bottom);
 		}
 
 		const still_state = state.join();
 		if (still_state === this.#still_state) return;
 
 		this.#still_state = still_state;
+		// A whole second at once, so nothing is left to settle
+		for (const pile of this.#piles) this.#settle_snow(pile, 1);
 		this.#draw();
 	};
 
@@ -982,7 +1049,7 @@ export default class Desert_Snow extends HTMLElement {
 		}
 	}
 
-	// Returns false if the pointer lets go of its ball at x, y: it turned around, lifted off or got too far ahead
+	// Returns false if the pointer lets go of its ball at x, y: it turned around or lifted off
 	#continue_push(x, y) {
 		const {ball, side} = this.#push;
 		const progress = (x - this.#push.x) * side;
@@ -995,9 +1062,8 @@ export default class Desert_Snow extends HTMLElement {
 		const reach_y = Math.max(ball.radius, Desert_Snow.#hand_radius) + Desert_Snow.#hand_radius;
 		const has_turned = progress < -Desert_Snow.#push_turn;
 		const has_lifted = Math.abs(y - ball.y) > reach_y;
-		const is_too_far = (x - ball.x) * side > Desert_Snow.#push_reach;
 
-		return !has_turned && !has_lifted && !is_too_far;
+		return !has_turned && !has_lifted;
 	}
 
 	#is_touching(ball, x, y) {
@@ -1181,10 +1247,15 @@ export default class Desert_Snow extends HTMLElement {
 			sway_phase: random_between(0, Math.PI * 2),
 			push_x: 0,
 			push_y: 0,
+			// Once it has, it isn't drawn any more
 			has_landed: false
 		};
 	}
 
+	/*
+		A flake that has landed goes on to the bottom unseen, before the next one comes in from the top.
+		That way it snows just as much next to an element as it would without it.
+	*/
 	#move_flakes(delta_s) {
 		for (const flake of this.#flakes) {
 			const from_y = flake.y;
@@ -1198,8 +1269,9 @@ export default class Desert_Snow extends HTMLElement {
 			if (flake.x < -5) flake.x = this.#view_width + 5;
 			else if (flake.x > this.#view_width + 5) flake.x = -5;
 
-			const is_gone = this.#land_flake(flake, from_y);
-			if (is_gone || flake.y > this.#view_height + 5) {
+			if (!flake.has_landed) this.#land_flake(flake, from_y);
+
+			if (flake.y > this.#view_height + 5) {
 				flake.x = Math.random() * this.#view_width;
 				flake.y = -5;
 				flake.push_x = 0;
@@ -1210,22 +1282,25 @@ export default class Desert_Snow extends HTMLElement {
 	}
 
 	/*
-		Adds the flake to the pile it has reached, if there is one. Returns true if that ends its way down.
-		On an element inside the scene it doesn't: the flake goes on behind the element, but it only counts once.
-		If it stopped there, it would look as if it didn't snow below a wide element.
+		Adds the flake to the pile it has reached, if there is one. That's as far as it gets, but an element below
+		that one still gets a part of its snow, as if the wind had blown it in from the side.
 	*/
 	#land_flake(flake, from_y) {
 		// The scene ends at the parent's bottom, so there a flake has reached whatever comes below, like the footer
 		const y = flake.y < this.#view_height ? flake.y : Infinity;
-		const pile = this.#find_landing(flake.x, from_y, y);
-		if (!pile) return false;
+		const landing_pile = this.#find_landing(flake.x, from_y, y);
+		if (!landing_pile) return;
 
-		const is_last = pile.bottom >= this.#view_height;
-		if (is_last || !flake.has_landed)
-			this.#deposit_snow(pile, flake.x, Desert_Snow.#flake_deposit, Desert_Snow.#flake_deposit_reach);
 		flake.has_landed = true;
+		for (const pile of this.#piles) {
+			if (pile.y < landing_pile.y || flake.x < pile.x || flake.x > pile.x + pile.width) continue;
 
-		return is_last;
+			const height = Desert_Snow.#flake_deposit * (pile === landing_pile ? 1 : Desert_Snow.#sheltered_share);
+
+			// What would lie past an end of the pile is folded back onto it, so the ends grow as fast as the middle
+			for (const x of [flake.x, pile.x * 2 - flake.x, (pile.x + pile.width) * 2 - flake.x])
+				this.#deposit_snow(pile, x, height, Desert_Snow.#flake_deposit_reach);
+		}
 	}
 
 	//// Piles
@@ -1259,7 +1334,10 @@ export default class Desert_Snow extends HTMLElement {
 			settled: [],
 			heights: [],
 			depth_limits: [],
-			edge_scales: []
+			// Pixels up to an element that's right above, Infinity if there's none
+			headrooms: [],
+			// Pixels to the nearest rounded end, Infinity if there's none
+			edge_distances: []
 		};
 	}
 
@@ -1306,8 +1384,18 @@ export default class Desert_Snow extends HTMLElement {
 		return Desert_Snow.#clamp(Math.round((x - pile.x) / pile.column_width), 0, pile.heights.length - 1);
 	}
 
+	// As high as it's drawn, so less toward a rounded end
 	#column_height(pile, column) {
-		return pile.heights[column] * pile.edge_scales[column];
+		return pile.heights[column] * this.#edge_scale(pile, column);
+	}
+
+	// Follows a quarter of an ellipse, from 0 right at the end to 1. The deeper the snow, the wider that is.
+	#edge_scale(pile, column) {
+		const corner = Math.max(Desert_Snow.#pile_corner * pile.scale, pile.heights[column] * Desert_Snow.#deep_corner);
+		const distance = pile.edge_distances[column];
+		if (distance >= corner) return 1;
+
+		return Math.sqrt(1 - (1 - distance / corner) ** 2);
 	}
 
 	// Blends the two columns around a position
@@ -1317,6 +1405,16 @@ export default class Desert_Snow extends HTMLElement {
 		const column = Math.min(Math.floor(position), last_column - 1);
 		const share = position - column;
 		return pile.y - this.#column_height(pile, column) * (1 - share) - this.#column_height(pile, column + 1) * share;
+	}
+
+	// The highest snow between two places
+	#highest_y(pile, first_x, second_x) {
+		const last_column = this.#column_at(pile, Math.max(first_x, second_x));
+		let height = 0;
+		for (let i = this.#column_at(pile, Math.min(first_x, second_x)); i <= last_column; i++)
+			height = Math.max(height, this.#column_height(pile, i));
+
+		return pile.y - height;
 	}
 
 	// What a snowball meets below it: nothing past a rounded end. At the page's side the snow just goes on.
@@ -1335,7 +1433,8 @@ export default class Desert_Snow extends HTMLElement {
 		for (let i = this.#column_at(pile, x - reach); i <= last_column; i++) {
 			const distance = Math.abs(pile.x + i * pile.column_width - x) / reach;
 			if (distance >= 1) continue;
-			const room = is_heap ? 1 : Math.max(0, 1 - pile.settled[i] / pile.depth_limits[i]);
+			const limit = Math.min(pile.depth_limits[i], pile.headrooms[i]);
+			const room = is_heap ? 1 : Math.max(0, 1 - pile.settled[i] / limit) ** 2;
 			const depth = height * room * Math.cos(distance * Math.PI / 2) ** 2;
 			pile.settled[i] += depth;
 			if (is_heap) pile.heights[i] += depth;
@@ -1355,38 +1454,48 @@ export default class Desert_Snow extends HTMLElement {
 		}
 	}
 
+	// Right below another element the snow is only drawn as high as fits. It's back when that element moves away.
 	#settle_snow(pile, delta_s) {
 		const ease = Math.min(1, delta_s * Desert_Snow.#settle_ease);
 		for (let i = 0; i < pile.heights.length; i++)
-			pile.heights[i] += (pile.settled[i] - pile.heights[i]) * ease;
+			pile.heights[i] += (Math.min(pile.settled[i], pile.headrooms[i]) - pile.heights[i]) * ease;
 	}
 
 	/*
-		Lowers the snow to the underside of a circle, which is the pointer or a rolling ball.
+		Lowers the snow to the underside of a circle, which is the pointer or a rolling ball. What's above the circle
+		in deep snow breaks off too, in a curve that starts level at its lowest point and ends level at the surface.
 		spray says how much of the removed snow flies off (0–1). Returns the removed area.
 	*/
 	#sweep_snow(pile, x, y, radius, speed_x, spray) {
 		if (x < pile.x - radius || x > pile.x + pile.width + radius) return 0;
 
-		const random_between = Desert_Snow.#random_between;
 		// How far the circle's center is above the element
 		const height = pile.y - y;
-		const last_column = this.#column_at(pile, x + radius);
+		// The circle is entirely below the snow, e.g. the pointer is over the element's text
+		if (height <= -radius) return 0;
+
+		const random_between = Desert_Snow.#random_between;
+		const lowest = Math.max(Desert_Snow.#sweep_leftover, height - radius);
+		const left_wall = this.#wall_height(pile, x, lowest, -1);
+		const right_wall = this.#wall_height(pile, x, lowest, 1);
+		const first_column = this.#column_at(pile, x - Math.max(radius, left_wall / Desert_Snow.#break_slope));
+		const last_column = this.#column_at(pile, x + Math.max(radius, right_wall / Desert_Snow.#break_slope));
 		let swept_area = 0;
-		for (let i = this.#column_at(pile, x - radius); i <= last_column; i++) {
+		for (let i = first_column; i <= last_column; i++) {
 			const column_x = pile.x + i * pile.column_width;
 			const distance = Math.abs(column_x - x);
-			if (distance >= radius) continue;
+			const wall = column_x < x ? left_wall : right_wall;
+			const wall_width = wall / Desert_Snow.#break_slope;
+			let remaining = Infinity;
+			if (distance < radius) remaining = Math.max(lowest, height - Math.sqrt(radius ** 2 - distance ** 2));
+			if (distance < wall_width) remaining = Math.min(remaining, lowest + wall * Desert_Snow.#ease_in_out(distance / wall_width));
 
-			const half_height = Math.sqrt(radius ** 2 - distance ** 2);
-			// The circle is entirely below the snow, e.g. the pointer is over the element's text
-			if (height + half_height <= 0) continue;
-
-			const old_height = pile.heights[i];
-			const remaining = Math.max(Desert_Snow.#sweep_leftover, height - half_height);
+			// Not less than 0.3, so nothing is left over at the very end, where the snow is drawn with no height
+			const edge_scale = Math.max(0.3, this.#edge_scale(pile, i));
+			const old_height = pile.heights[i] * edge_scale;
 			if (remaining >= old_height) continue;
-			pile.heights[i] = remaining;
-			pile.settled[i] = Math.min(pile.settled[i], remaining);
+			pile.heights[i] = remaining / edge_scale;
+			pile.settled[i] = Math.min(pile.settled[i], pile.heights[i]);
 
 			// The larger the piece cut from this column, the likelier it throws something
 			const area = (old_height - remaining) * pile.column_width;
@@ -1401,6 +1510,25 @@ export default class Desert_Snow extends HTMLElement {
 				this.#throw_puff(column_x, pile.y - random_between(remaining, old_height));
 		}
 		return swept_area;
+	}
+
+	/*
+		How far the snow to one side of x (-1 or 1) rises above lowest, as far as it's too steep to stay there:
+		that's where a line from x and lowest that goes up at #break_slope leaves the snow. 0 if it isn't too steep.
+	*/
+	#wall_height(pile, x, lowest, side) {
+		const slope = Desert_Snow.#break_slope;
+		const reach = Math.max(0, Desert_Snow.#pile_depth * pile.scale - lowest) / slope;
+		const nearest_column = this.#column_at(pile, x);
+
+		// From the outside, so a gap in between doesn't matter
+		for (let i = this.#column_at(pile, x + side * reach); i !== nearest_column; i -= side) {
+			const distance = (pile.x + i * pile.column_width - x) * side;
+			const height = this.#column_height(pile, i) - lowest;
+			if (height > distance * slope) return height;
+		}
+
+		return 0;
 	}
 
 	//// Clumps
@@ -1462,12 +1590,21 @@ export default class Desert_Snow extends HTMLElement {
 			speed_y: 0,
 			angle: 0,
 			outline: outline,
+			// How much more snow can stick to it, as an area. Every pixel it rolls adds some.
+			sticky_area: 0,
 			// Where it came to rest, and for how long
 			rest_x: x,
 			rest_seconds: 0,
 			// 0 while it's whole. Once it breaks this goes up to 1, where all of its snow is in the pile.
 			sunk: 0
 		};
+	}
+
+	// Of the snow that it plows and picks up, only a thin layer sticks to it
+	#stick_snow(ball, taken_area, largest_radius) {
+		const area = Math.min(taken_area * Desert_Snow.#ball_gain, ball.sticky_area);
+		ball.sticky_area -= area;
+		this.#grow_ball(ball, area, largest_radius);
 	}
 
 	// Snow from a narrow pile only makes small balls, but it doesn't make a larger one shrink
@@ -1494,10 +1631,12 @@ export default class Desert_Snow extends HTMLElement {
 		}
 		this.#balls = kept;
 		this.#collide_balls(delta_s);
+		if (!this.#push) return;
 
-		// One that has broken or is gone can't be pushed any further
-		const pushed_ball = this.#push?.ball;
-		if (pushed_ball && (pushed_ball.sunk > 0 || !this.#balls.includes(pushed_ball))) this.#push = null;
+		// The pointer loses a ball that's still too far behind after its move, has broken or is gone
+		const {ball, side, x} = this.#push;
+		const is_too_far = (x - ball.x) * side > Desert_Snow.#push_reach;
+		if (is_too_far || ball.sunk > 0 || !this.#balls.includes(ball)) this.#push = null;
 	}
 
 	/*
@@ -1513,8 +1652,11 @@ export default class Desert_Snow extends HTMLElement {
 		const distance = (x - ball.x) * side + Math.min(lead, ball.radius + Desert_Snow.#push_gap);
 		const pace = 2 / Desert_Snow.#push_lag;
 
+		// From farther away the pull doesn't get any stronger
+		const pull = Desert_Snow.#clamp(distance, 0, Desert_Snow.#push_speed * Desert_Snow.#push_lag);
+
 		// Dividing by the friction, instead of taking it off, keeps this steady at low frame rates
-		ball.speed_x = (ball.speed_x + Math.max(0, distance) * side * pace ** 2 * delta_s) / (1 + pace * delta_s) ** 2;
+		ball.speed_x = (ball.speed_x + pull * side * pace ** 2 * delta_s) / (1 + pace * delta_s) ** 2;
 
 		return distance > 0;
 	}
@@ -1525,24 +1667,37 @@ export default class Desert_Snow extends HTMLElement {
 		ball.x += ball.speed_x * delta_s;
 		ball.angle += (ball.x - from_x) / ball.radius;
 
-		if (ball.x !== from_x) this.#plow_snow(ball, Math.abs(ball.x - from_x), is_pushed);
+		const rolled = Math.abs(ball.x - from_x);
+		const climb = rolled * (is_pushed ? Desert_Snow.#push_climb : Desert_Snow.#ball_climb);
+
+		// It picks up snow by whole columns. What it couldn't get on longer stretches of bare ground doesn't count later.
+		const two_columns_area = Desert_Snow.#column_width * 2 * Desert_Snow.#ball_layer;
+		ball.sticky_area = Math.min(ball.sticky_area, two_columns_area) + rolled * Desert_Snow.#ball_layer;
+
+		if (rolled > 0) this.#plow_snow(ball, climb, is_pushed);
 
 		const footing = this.#find_footing(ball);
 		ball.pile = footing.pile;
 		if (ball.y < footing.y) {
 			ball.speed_y += Desert_Snow.#fall_gravity(ball.radius) * delta_s;
 			ball.y = Math.min(footing.y, ball.y + ball.speed_y * delta_s);
-			if (ball.y < footing.y) return;
+			// On its way down a slope it's never more than a little above the snow. That counts as rolling over it.
+			if (footing.y - ball.y > 2) return;
 
 			// It landed. After a long fall it breaks.
-			if (ball.speed_y > Desert_Snow.#ball_burst_speed) this.#burst_ball(ball, ball.speed_x);
+			if (ball.speed_y > Desert_Snow.#ball_burst_speed) {
+				this.#burst_ball(ball, ball.speed_x);
+				return;
+			}
+
+			if (ball.y === footing.y) ball.speed_y = 0;
+		} else {
+			// Climbs, and eases up if that isn't enough, so snow that grows below it doesn't make it jump
+			ball.y = Math.max(footing.y, ball.y - climb);
+			ball.y += (footing.y - ball.y) * Math.min(1, delta_s * 20);
 			ball.speed_y = 0;
-			return;
 		}
 
-		// Eases up, so a steep bank doesn't make it jump
-		ball.y += (footing.y - ball.y) * Math.min(1, delta_s * 20);
-		ball.speed_y = 0;
 		ball.speed_x -= footing.tilt * Desert_Snow.#ball_slope_pull * delta_s;
 		if (!is_pushed) {
 			ball.speed_x *= Math.exp(-delta_s / Desert_Snow.#ball_roll_seconds);
@@ -1554,22 +1709,29 @@ export default class Desert_Snow extends HTMLElement {
 	}
 
 	/*
-		Clears the snow that's higher than the ball's underside out of its way. A pushed ball rolls at the pointer's
-		height: along the ground if the pointer is that low, on top of the snow if the pointer is above it. By itself
-		it slowly works its way up until it's on top.
+		Clears the snow that the ball can't climb out of its way, climb says how far up it gets. That way it ends up
+		on top of the snow. A pushed ball stays there while the pointer is above the snow or just below its surface.
+		When the pointer is deeper than that the ball goes down too, at most to a little below the pointer.
 	*/
-	#plow_snow(ball, rolled, is_pushed) {
+	#plow_snow(ball, climb, is_pushed) {
 		const bottom_y = ball.y + ball.radius;
-		const wanted_y = is_pushed ? this.#pointer.y + Desert_Snow.#hand_radius / 2 : -Infinity;
-		const climb = rolled * Desert_Snow.#ball_climb;
-		const lowest_y = Desert_Snow.#clamp(wanted_y, bottom_y - climb, bottom_y + climb);
+		const hand_radius = Desert_Snow.#hand_radius;
 
 		// A little wider than the ball, otherwise it would keep bumping into the snow right in front of it
 		const radius = ball.radius + Desert_Snow.#column_width;
 
 		for (const pile of this.#piles) {
+			let lowest_y = bottom_y - climb;
+			if (is_pushed) {
+				const sight_x = ball.x + this.#push.side * (ball.radius + Desert_Snow.#push_sight);
+				const surface_y = this.#highest_y(pile, ball.x, sight_x);
+				const depth = this.#pointer.y - surface_y;
+				const wanted_y = surface_y + Math.min(depth * 2 - hand_radius, depth + hand_radius / 2);
+				lowest_y = Desert_Snow.#clamp(wanted_y, bottom_y - climb, bottom_y + climb);
+			}
+
 			const swept_area = this.#sweep_snow(pile, ball.x, lowest_y - radius, radius, ball.speed_x, Desert_Snow.#spray_min);
-			this.#grow_ball(ball, Desert_Snow.#sticking_area(swept_area, rolled), pile.ball_radius_max);
+			this.#stick_snow(ball, swept_area, pile.ball_radius_max);
 		}
 	}
 
@@ -1608,7 +1770,7 @@ export default class Desert_Snow extends HTMLElement {
 			pile.settled[i] = Math.min(pile.settled[i], pile.heights[i]);
 			area += layer * pile.column_width;
 		}
-		this.#grow_ball(ball, Desert_Snow.#sticking_area(area, ball.x - from_x), pile.ball_radius_max);
+		this.#stick_snow(ball, area, pile.ball_radius_max);
 	}
 
 	// Lying still, it breaks under its own weight after a while: the larger it is for its pile, the sooner
@@ -1894,7 +2056,7 @@ export default class Desert_Snow extends HTMLElement {
 			context.globalAlpha = alpha;
 			context.beginPath();
 			for (const flake of this.#flakes)
-				if (flake.layer === layer) Desert_Snow.#add_chip(context, flake, flake.x, flake.y);
+				if (flake.layer === layer && !flake.has_landed) Desert_Snow.#add_chip(context, flake, flake.x, flake.y);
 			context.fill();
 		}
 	}
@@ -1950,8 +2112,8 @@ export default class Desert_Snow extends HTMLElement {
 		context.fill();
 		context.restore();
 
-		const shading = context.createLinearGradient(0, -Desert_Snow.#pile_depth * pile.scale, 0, Desert_Snow.#pile_lip);
-		shading.addColorStop(0.6, this.#palette.snow);
+		const shading = context.createLinearGradient(0, -Math.max(...pile.heights) * Desert_Snow.#pile_shade, 0, Desert_Snow.#pile_lip);
+		shading.addColorStop(0, this.#palette.snow);
 		shading.addColorStop(1, this.#palette.snow_shade);
 		this.#trace_pile(pile);
 		context.fillStyle = shading;
@@ -1972,12 +2134,16 @@ export default class Desert_Snow extends HTMLElement {
 		// Curving through the midpoints rounds off the corners between columns
 		for (let i = 1; i < last_column - 1; i++) {
 			const x = i * pile.column_width;
-			const middle_height = (this.#column_height(pile, i) + this.#column_height(pile, i + 1)) / 2;
-			context.quadraticCurveTo(i === 1 && pile.round_left ? 0 : x, -this.#column_height(pile, i), x + pile.column_width / 2, -middle_height);
+			const height = this.#column_height(pile, i);
+			const next_height = this.#column_height(pile, i + 1);
+			// At a rounded end the curve bends where the line through the next two columns meets the side
+			if (i === 1 && pile.round_left) context.quadraticCurveTo(0, Math.min(0, next_height - height * 2), x + pile.column_width / 2, -(height + next_height) / 2);
+			else context.quadraticCurveTo(x, -height, x + pile.column_width / 2, -(height + next_height) / 2);
 		}
 
 		const last_height = this.#column_height(pile, last_column - 1);
-		if (pile.round_right) context.quadraticCurveTo(pile.width, -last_height, pile.width, this.#lip_depth(pile, last_column));
+		const previous_height = this.#column_height(pile, last_column - 2);
+		if (pile.round_right) context.quadraticCurveTo(pile.width, Math.min(0, previous_height - last_height * 2), pile.width, this.#lip_depth(pile, last_column));
 		else context.quadraticCurveTo(pile.width - pile.column_width, -last_height, pile.width, -this.#column_height(pile, last_column));
 
 		for (let i = last_column; i >= 0; i--) context.lineTo(i * pile.column_width, this.#lip_depth(pile, i));
@@ -1988,7 +2154,7 @@ export default class Desert_Snow extends HTMLElement {
 	#lip_depth(pile, column) {
 		const x = column * pile.column_width;
 		const wave = 3.6 + 1.7 * Math.sin(x / 47 + pile.phases[2]) + 1.2 * Math.sin(x / 21 + pile.phases[3]);
-		return wave * Math.min(1, pile.heights[column] / 10) * (0.4 + 0.6 * pile.edge_scales[column]);
+		return wave * Math.min(1, pile.heights[column] / 10) * (0.4 + 0.6 * this.#edge_scale(pile, column));
 	}
 
 	#draw_ball(ball) {
