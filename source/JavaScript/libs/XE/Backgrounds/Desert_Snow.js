@@ -23,7 +23,8 @@
 		top edge, so "nav#main_nav > button" puts one on each button. None by default.
 		The elements are only measured, never changed, and stay clickable. They can join or leave the page later.
 		No flakes fall below them, so an element as wide as the page keeps the snow off everything below it.
-		The snow keeps growing, up to #pile_depth on a wide element, and covers what's right above the element.
+		The snow starts as a thin layer and grows with every flake that lands, up to #pile_depth on a wide
+		element. It covers what's right above the element.
 		The snow is drawn right above the parent's content. Elements inside the fixed header or the menu
 		are above that, so they don't show any.
 		While the pointer is near the snow, the parent's cursor is an open hand.
@@ -102,7 +103,7 @@ export default class Desert_Snow extends HTMLElement {
 	static #column_width = 4; // pixels between height map entries, roughly
 	static #pile_depth = 110; // pixels, the deepest the snow gets
 	static #full_pile_width = 650; // pixels, narrower elements get smaller piles
-	static #start_fill = 0.2; // how full a pile is at the start (0–1)
+	static #start_fill = 0.03; // how full a pile is at the start (0–1), the flakes add the rest
 	static #still_fill = 0.4; // how full it is with reduced motion, where it can't grow
 	static #flake_deposit = 2; // height of the bump one flake adds to bare ground
 	static #flake_deposit_reach = 75; // pixels to each side
