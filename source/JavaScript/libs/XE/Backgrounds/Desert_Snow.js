@@ -2,7 +2,8 @@
 	<x-background-desert-snow>: snowy night in dark mode, pale winter day in light mode.
 	The pointer stirs the air, so flakes swirl in its wake. Snow piles up on the elements you choose, like
 	the footer or a row of buttons, where gusts blow powder off it. Below them it doesn't snow. Pushed slowly
-	the snow rolls into a snowball, swept fast it sprays.
+	the snow rolls into a snowball, swept fast it sprays. When a phone is tilted to the side the snowfall leans,
+	and a little further the snow slides off.
 
 	Usage:
 		import Desert_Snow from "/JavaScript/libs/XE/Backgrounds/Desert_Snow.js";
@@ -35,6 +36,10 @@
 	Color mode: read from window.x.Color_Mode when it's added, then follows the
 	"x.event.Color_Mode" window event. The night palette follows Core.css's --color-brand-hue.
 
+	Phone tilt works by itself on Android. iPhones only pass it on after the user has allowed it, which has to
+	be asked from a user gesture, so call element.request_tilt_permission() from your own click handler.
+	Browsers only have it on https pages.
+
 	How the air works:
 		It's a coarse grid of wind speeds covering the scene, a small version of how games simulate smoke.
 		Every frame, #move_air() does three things:
@@ -42,6 +47,15 @@
 		- Even out: air can't pile up, so what is pushed forward flows back around the sides. That makes the swirls.
 		- Fade: the wind calms down.
 		The pointer only adds wind around itself. Flakes never look at the pointer, just at the wind where they are.
+
+	How the tilt works:
+		- #handle_tilt() works out how far the phone's right side is lower than its left one. #follow_tilt() takes off
+			what's just the way somebody holds their phone.
+		- The snowfall leans twice as far as the phone, so it shows from a few degrees on.
+		- Snowballs roll from #ball_tilt on.
+		- A pile sticks to its element up to #slip_angle. Then all of it slides to the lower side, faster and faster,
+			see #slip_pile(). What gets past the end of the element breaks off and falls. Tilted that far, the
+			element stays bare. Once the phone is level again, the flakes build a new pile.
 
 	How a pile works:
 		It's a height map: one snow depth for every few pixels of the element's top edge.
@@ -98,6 +112,20 @@ export default class Desert_Snow extends HTMLElement {
 	static #air_fade = 1.2; // seconds until the wind drops to about a third
 	static #air_rounds = 12; // how precisely the air evens out, more = rounder swirls
 	static #air_lag = 0.3; // seconds flakes and powder take to follow the wind
+
+	// Tilt, on phones
+	static #tilt_max = 40; // degrees, turning the phone further changes nothing
+	static #tilt_ease = 6; // how quickly the scene follows the phone
+	static #grip_max = 10; // degrees off level that count as just how somebody holds their phone
+	static #grip_seconds = 60; // how long the scene takes to get used to a new grip
+	static #flake_lean = 2; // degrees the snowfall leans for every degree of tilt
+	static #flake_lean_max = 50; // degrees
+	static #slip_angle = 14; // degrees of tilt where a pile lets go of its element
+	static #slip_stop_angle = 7; // degrees where a sliding pile gets stuck again
+	static #slip_speed_max = 600; // pixels per second
+	static #slip_stretch = 0.6; // how much faster the front of a sliding pile is than its back, so it gets thinner
+	static #slip_area_per_clump = 90; // square pixels of snow that break off as one clump at the element's end
+	static #tilt_pull = 1400; // pixels per second squared, what pulls piles and snowballs if the phone stands on its side
 
 	// Piles
 	static #column_width = 4; // pixels between height map entries, roughly
@@ -160,6 +188,7 @@ export default class Desert_Snow extends HTMLElement {
 	static #push_turn = 4; // pixels back that count as turning around, less is just an unsteady hand
 	static #ball_roll_seconds = 0.7; // how long a ball keeps rolling without the pointer
 	static #ball_slope_pull = 500; // pixels per second squared, downhill
+	static #ball_tilt = 4; // degrees of tilt that are enough to set a resting ball rolling
 	static #ball_climb = 0.1; // pixels up for every pixel it rolls through deep snow by itself
 	static #push_climb = 0.5; // pixels up or down for every pixel the pointer pushes it
 	static #push_sight = 40; // pixels in front of a pushed ball where the snow says how deep the pointer is in it
@@ -467,6 +496,17 @@ export default class Desert_Snow extends HTMLElement {
 	#hand_shown = false;
 	#parent_cursor = '';
 
+	// Degrees, above 0 when the phone's right side is the lower one. null until its sensor says something.
+	#phone_tilt = null;
+	// The part of it that's just how the phone is held
+	#grip_tilt = null;
+	// The rest: how far the scene is tilted
+	#tilt = 0;
+	// The share of gravity that pulls to the right because of that, from -1 to 1
+	#side_pull = 0;
+	// How far the snowfall leans to the right, in radians
+	#lean = 0;
+
 	#time = 0;
 	#last_time = 0;
 	#frame_id = null;
@@ -562,6 +602,17 @@ export default class Desert_Snow extends HTMLElement {
 		this.#balls = [];
 	}
 
+	// For browsers that ask before they pass the tilt on, like Safari on iPhones. Resolves to whether it's allowed.
+	async request_tilt_permission() {
+		if (this.#reduce_motion || typeof DeviceOrientationEvent === "undefined") return false;
+		if (typeof DeviceOrientationEvent.requestPermission !== "function") return true;
+
+		try { return await DeviceOrientationEvent.requestPermission() === "granted"; }
+
+		// Rejected when not called from a user gesture
+		catch { return false; }
+	}
+
 
 	/////////// Helpers
 
@@ -622,6 +673,8 @@ export default class Desert_Snow extends HTMLElement {
 		window.addEventListener("touchmove", this.#handle_pointer_move, {signal, passive: true});
 		window.addEventListener("touchend", this.#handle_pointer_leave, {signal});
 		window.addEventListener("touchcancel", this.#handle_pointer_leave, {signal});
+		// Stays silent as long as it isn't allowed, see request_tilt_permission()
+		window.addEventListener("deviceorientation", this.#handle_tilt, {signal});
 	}
 
 	//// Sizing
@@ -700,10 +753,21 @@ export default class Desert_Snow extends HTMLElement {
 				pile.headrooms[i] = this.#headroom(pile.x + i * pile.column_width, pile.y);
 	}
 
-	// Whether an element with a pile is above this point
+	// Whether an element with a pile is in the way of a flake that falls to this point
 	#is_sheltered(x, y) {
-		for (const pile of this.#piles)
-			if (y > pile.y && x > pile.x && x < pile.x + pile.width) return true;
+		const slope = Math.tan(this.#lean);
+		for (const pile of this.#piles) {
+			if (y <= pile.y) continue;
+
+			// Where the flake was at the height of the element's top edge, and at that of its lower end
+			const upper_x = x - (y - pile.y) * slope;
+			const lower_x = x - Math.max(0, y - pile.bottom) * slope;
+
+			// An element that touches the page's edge goes on beyond it
+			const start_x = pile.round_left ? pile.x : -Infinity;
+			const end_x = pile.round_right ? pile.x + pile.width : Infinity;
+			if (Math.max(upper_x, lower_x) > start_x && Math.min(upper_x, lower_x) < end_x) return true;
+		}
 
 		return false;
 	}
@@ -887,6 +951,7 @@ export default class Desert_Snow extends HTMLElement {
 		const day_step = delta_s / Desert_Snow.#mode_transition_seconds;
 		this.#day_amount += Desert_Snow.#clamp(this.#day_target - this.#day_amount, -day_step, day_step);
 
+		this.#follow_tilt(delta_s);
 		this.#update_piles();
 		this.#follow_pointer();
 		this.#shift_dunes(delta_s);
@@ -899,6 +964,7 @@ export default class Desert_Snow extends HTMLElement {
 			this.#move_balls(delta_s);
 			for (const pile of this.#piles) {
 				pile.opacity = Math.min(1, pile.opacity + delta_s / Desert_Snow.#pile_fade_seconds);
+				this.#slip_pile(pile, delta_s);
 				this.#slide_snow(pile);
 				this.#settle_snow(pile, delta_s);
 			}
@@ -972,6 +1038,47 @@ export default class Desert_Snow extends HTMLElement {
 		this.#pointer = null;
 		this.#push = null;
 	};
+
+	#handle_tilt = (event) => {
+		// Computers without a sensor send one empty event
+		if (event.beta === null || event.gamma === null) return;
+
+		const beta = event.beta * Math.PI / 180;
+		const gamma = event.gamma * Math.PI / 180;
+		// How much gravity pulls toward the phone's right side and toward its lower end, from -1 to 1
+		const pull_right = Math.cos(beta) * Math.sin(gamma);
+		const pull_down = Math.sin(beta);
+		// The page turns when the phone is held sideways, the sensor's directions don't
+		const turn = screen.orientation.angle * Math.PI / 180;
+		const pull = pull_right * Math.cos(turn) + pull_down * Math.sin(turn);
+
+		// In the hand a phone leans back by about 45 degrees. That leaves 0.7 of gravity along the screen.
+		this.#phone_tilt = Math.atan(pull / 0.7) * 180 / Math.PI;
+	};
+
+	//// Tilt
+
+	/*
+		Nobody holds their phone quite level, so the way it's held at first counts as level, up to #grip_max. After
+		that it only follows slowly, so nobody notices it while the phone is tilted on purpose.
+	*/
+	#follow_tilt(delta_s) {
+		if (this.#phone_tilt === null) return;
+
+		const clamp = Desert_Snow.#clamp;
+		const grip_tilt = clamp(this.#phone_tilt, -Desert_Snow.#grip_max, Desert_Snow.#grip_max);
+		this.#grip_tilt ??= grip_tilt;
+		this.#grip_tilt += (grip_tilt - this.#grip_tilt) * delta_s / Desert_Snow.#grip_seconds;
+
+		const target_tilt = clamp(this.#phone_tilt - this.#grip_tilt, -Desert_Snow.#tilt_max, Desert_Snow.#tilt_max);
+		this.#tilt += (target_tilt - this.#tilt) * Math.min(1, delta_s * Desert_Snow.#tilt_ease);
+
+		this.#side_pull = Math.sin(this.#tilt * Math.PI / 180);
+
+		// Flakes are so light that they lean further
+		const lean_max = Desert_Snow.#flake_lean_max;
+		this.#lean = clamp(this.#tilt * Desert_Snow.#flake_lean, -lean_max, lean_max) * Math.PI / 180;
+	}
 
 	//// Pointer
 
@@ -1258,17 +1365,21 @@ export default class Desert_Snow extends HTMLElement {
 		That way it snows just as much next to an element as it would without it.
 	*/
 	#move_flakes(delta_s) {
+		const fall_x = Math.sin(this.#lean);
+		const fall_y = Math.cos(this.#lean);
 		for (const flake of this.#flakes) {
 			const from_y = flake.y;
 			this.#feel_air(flake, flake.x, flake.y, delta_s);
-			flake.x += (flake.sway * Math.sin(this.#time * flake.sway_rate + flake.sway_phase) + flake.push_x) * delta_s;
-			flake.y += (flake.speed + flake.push_y) * delta_s;
+			flake.x += (flake.speed * fall_x + flake.sway * Math.sin(this.#time * flake.sway_rate + flake.sway_phase) + flake.push_x) * delta_s;
+			flake.y += (flake.speed * fall_y + flake.push_y) * delta_s;
 			// Tumbles faster in the wind
 			flake.angle += (flake.spin + flake.push_x / 20) * delta_s;
 
-			// Leaving on one side brings it back on the other
-			if (flake.x < -5) flake.x = this.#view_width + 5;
-			else if (flake.x > this.#view_width + 5) flake.x = -5;
+			// Leaving on one side brings it back on the other, as one that comes in from beside the page
+			if (flake.x < -5 || flake.x > this.#view_width + 5) {
+				flake.x = flake.x < 0 ? this.#view_width + 5 : -5;
+				flake.has_landed = this.#is_sheltered(flake.x, flake.y);
+			}
 
 			if (!flake.has_landed) this.#land_flake(flake, from_y);
 
@@ -1290,7 +1401,13 @@ export default class Desert_Snow extends HTMLElement {
 		// The scene ends at the parent's bottom, so there a flake has reached whatever comes below, like the footer
 		const y = flake.y < this.#view_height ? flake.y : Infinity;
 		const landing_pile = this.#find_landing(flake.x, from_y, y);
-		if (!landing_pile) return;
+		if (!landing_pile) {
+			// When the snowfall leans it also hits elements from the side, where nothing piles up
+			for (const pile of this.#piles)
+				if (flake.y > pile.y && flake.y < pile.bottom && flake.x > pile.x && flake.x < pile.x + pile.width) flake.has_landed = true;
+
+			return;
+		}
 
 		flake.has_landed = true;
 		for (const pile of this.#piles) {
@@ -1325,6 +1442,11 @@ export default class Desert_Snow extends HTMLElement {
 			round_right: false,
 			// 0–1, back to 0 while the element is hidden
 			opacity: 0,
+			// Pixels per second along the element while the phone is tilted, and how far it has come that way
+			slip_speed: 0,
+			slipped: 0,
+			// Some hold on a little longer than others, so in a row of buttons they don't all let go at once
+			hold: Desert_Snow.#random_between(0.9, 1.1),
 			// 1 = full size, less on a narrow element
 			scale: 1,
 			ball_radius_max: 0,
@@ -1455,6 +1577,65 @@ export default class Desert_Snow extends HTMLElement {
 		}
 	}
 
+	/*
+		Tilted far enough, a pile lets go of its element and slides off in one piece, like snow on a roof. Letting go
+		takes more than sliding on, so once it moves it only stops when the phone is almost level again.
+	*/
+	#slip_pile(pile, delta_s) {
+		if (pile.slip_speed === 0 && Math.abs(this.#tilt) < Desert_Snow.#slip_angle * pile.hold) return;
+
+		// 1 = to the right, -1 = to the left. Friction pulls the other way, but it can't push the pile back.
+		const side = Math.sign(pile.slip_speed || this.#tilt);
+		const friction = Math.sin(Desert_Snow.#slip_stop_angle * Math.PI / 180);
+		const speed = pile.slip_speed * side + (this.#side_pull * side - friction) * Desert_Snow.#tilt_pull * delta_s;
+		pile.slip_speed = Desert_Snow.#clamp(speed, 0, Desert_Snow.#slip_speed_max) * side;
+
+		const distance = Math.abs(pile.slip_speed) * delta_s;
+		pile.slipped += distance * side;
+		for (const ball of this.#balls)
+			if (ball.pile === pile) ball.x += distance * side;
+
+		// Past the page's edge nobody sees it fall
+		if (side > 0 ? pile.round_right : pile.round_left) this.#drop_snow(pile, side, distance);
+		this.#shift_snow(pile, side, distance);
+	}
+
+	// What slides past the end of an element bends over its edge and breaks off, in larger pieces from deeper snow
+	#drop_snow(pile, side, distance) {
+		const random_between = Desert_Snow.#random_between;
+		const end_x = side > 0 ? pile.x + pile.width : pile.x;
+		const height = pile.heights[side > 0 ? pile.heights.length - 1 : 0];
+		const largest_radius = Desert_Snow.#clamp(height / 5, 2.5, 7);
+		const speed = Math.abs(pile.slip_speed);
+
+		// Rarely a whole number, so the rest is the chance for one more
+		const clump_count = Math.floor(height * distance / Desert_Snow.#slip_area_per_clump + Math.random());
+		for (let i = 0; i < clump_count; i++) {
+			const x = end_x - side * random_between(-2, height * 0.3);
+			const y = pile.y - random_between(0, height * 0.6);
+			this.#throw_clump(x, y, random_between(1.5, largest_radius), side * speed * random_between(0.15, 0.5), speed * random_between(0, 0.5));
+			this.#throw_powder(end_x, y, side * speed * 0.3, random_between(0, 60));
+		}
+	}
+
+	// Moves all of a pile's snow to one side. Its front moves faster than its back, which stretches it and makes it thinner.
+	#shift_snow(pile, side, distance) {
+		const last_column = pile.heights.length - 1;
+		const stretch = Desert_Snow.#slip_stretch;
+		const kept_height = Math.exp(-distance * stretch / pile.width);
+
+		// From the front to the back, so every column still finds the old snow of the ones behind it
+		for (const heights of [pile.settled, pile.heights])
+			for (let i = 0; i <= last_column; i++) {
+				const column = side > 0 ? last_column - i : i;
+				const moved_columns = distance / pile.column_width * (1 + stretch * (0.5 - i / last_column));
+				const whole_columns = Math.floor(moved_columns);
+				const share = moved_columns - whole_columns;
+				const from = column - side * whole_columns;
+				heights[column] = ((heights[from] ?? 0) * (1 - share) + (heights[from - side] ?? 0) * share) * kept_height;
+			}
+	}
+
 	// Right below another element the snow is only drawn as high as fits. It's back when that element moves away.
 	#settle_snow(pile, delta_s) {
 		const ease = Math.min(1, delta_s * Desert_Snow.#settle_ease);
@@ -1549,7 +1730,9 @@ export default class Desert_Snow extends HTMLElement {
 		const flying = [];
 		for (const clump of this.#clumps) {
 			const from_y = clump.y;
-			clump.speed_y += Desert_Snow.#fall_gravity(clump.radius) * delta_s;
+			const gained_speed = Desert_Snow.#fall_gravity(clump.radius) * delta_s;
+			clump.speed_x += gained_speed * this.#side_pull;
+			clump.speed_y += gained_speed;
 			clump.x += clump.speed_x * delta_s;
 			clump.y += clump.speed_y * delta_s;
 			clump.angle += clump.spin * delta_s;
@@ -1680,10 +1863,14 @@ export default class Desert_Snow extends HTMLElement {
 		const footing = this.#find_footing(ball);
 		ball.pile = footing.pile;
 		if (ball.y < footing.y) {
-			ball.speed_y += Desert_Snow.#fall_gravity(ball.radius) * delta_s;
+			const gained_speed = Desert_Snow.#fall_gravity(ball.radius) * delta_s;
+			ball.speed_y += gained_speed;
 			ball.y = Math.min(footing.y, ball.y + ball.speed_y * delta_s);
 			// On its way down a slope it's never more than a little above the snow. That counts as rolling over it.
-			if (footing.y - ball.y > 2) return;
+			if (footing.y - ball.y > 2) {
+				ball.speed_x += gained_speed * this.#side_pull;
+				return;
+			}
 
 			// It landed. After a long fall it breaks.
 			if (ball.speed_y > Desert_Snow.#ball_burst_speed) {
@@ -1699,11 +1886,12 @@ export default class Desert_Snow extends HTMLElement {
 			ball.speed_y = 0;
 		}
 
-		ball.speed_x -= footing.tilt * Desert_Snow.#ball_slope_pull * delta_s;
+		ball.speed_x += (this.#side_pull * Desert_Snow.#tilt_pull - footing.tilt * Desert_Snow.#ball_slope_pull) * delta_s;
 		if (!is_pushed) {
 			ball.speed_x *= Math.exp(-delta_s / Desert_Snow.#ball_roll_seconds);
 			// Slow and on nearly level snow it stays put
-			if (Math.abs(ball.speed_x) < 8 && Math.abs(footing.tilt) < 0.5) ball.speed_x = 0;
+			const is_level = Math.abs(footing.tilt) < 0.5 && Math.abs(this.#tilt) < Desert_Snow.#ball_tilt;
+			if (Math.abs(ball.speed_x) < 8 && is_level) ball.speed_x = 0;
 		}
 
 		this.#pick_up_snow(ball, from_x);
@@ -1918,8 +2106,12 @@ export default class Desert_Snow extends HTMLElement {
 			// A new one for every gust, or when the element is gone
 			if (!this.#piles.includes(this.#gust_spot?.pile)) this.#gust_spot = this.#find_high_spot();
 			if (Math.random() < Desert_Snow.#gust_powder * delta_s) {
+				const {pile} = this.#gust_spot;
 				const x = this.#gust_spot.x + Desert_Snow.#random_between(-12, 12);
-				this.#throw_powder(x, this.#surface_y(this.#gust_spot.pile, x), Desert_Snow.#gust_speed, Desert_Snow.#random_between(-12, 0));
+				const y = this.#surface_y(pile, x);
+				// Blows the way the snowfall leans. There's nothing to blow off a bare element.
+				const speed_x = Desert_Snow.#gust_speed * (this.#lean < 0 ? -1 : 1);
+				if (y < pile.y - 1) this.#throw_powder(x, y, speed_x, Desert_Snow.#random_between(-12, 0));
 			}
 		}
 
@@ -2153,7 +2345,8 @@ export default class Desert_Snow extends HTMLElement {
 
 	// How far the snow hangs over the element. Thin snow barely hangs, and neither do the rounded ends.
 	#lip_depth(pile, column) {
-		const x = column * pile.column_width;
+		// Moves along when the pile slides
+		const x = column * pile.column_width - pile.slipped;
 		const wave = 3.6 + 1.7 * Math.sin(x / 47 + pile.phases[2]) + 1.2 * Math.sin(x / 21 + pile.phases[3]);
 		return wave * Math.min(1, pile.heights[column] / 10) * (0.4 + 0.6 * this.#edge_scale(pile, column));
 	}
