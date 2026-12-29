@@ -11,7 +11,7 @@
 
 	options: {
 		"direction": "vertical"/"horizontal",
-		"layout": "overlapping"/"side_by_side"/"stacked",
+		"layout": "side_by_side"/"stacked",
 		"values": [
 			{
 				"name": string,
@@ -42,8 +42,7 @@
 		The tooltip's "value" runs once for each value: item.value is the list, and index says which one it is.
 
 	Layouts of those bars:
-		overlapping (default): all start at zero, later values in front. Where a longer bar covers a shorter one, a thin gap marks the end of the shorter one.
-		side_by_side: all start at zero, next to each other.
+		side_by_side (default): all start at zero, next to each other.
 		stacked: each starts where the one before it ends, so together they reach the total. Values below zero stack in the other direction.
 
 	The layout can change at any time, the data stays the same:
@@ -164,38 +163,26 @@ export class Bar extends HTMLElement {
 
 	/*
 		The one place where the layouts differ, apart from side by side parts each getting a lane of their own.
-		Every part gets a start and its stops, as values, not pixels. It's drawn from the start through each stop, with a gap after every stop but the last.
+		Every part gets a start and an end, as values, not pixels. A missing value counts as zero.
 		Returns how far the whole bar reaches below and above zero.
 	*/
 	static #place_parts(parts, layout) {
 		const is_stacked = layout === "stacked";
-		const is_overlapping = !is_stacked && layout !== "side_by_side";
 		let min = 0;
 		let max = 0;
 
-		for (const [index, part] of parts.entries()) {
-			part.start = 0;
-			part.stops = [];
-
-			if (part.value === null) continue;
-
+		for (const part of parts) {
 			// Values above and below zero pile up on their own side, so min and max are also the two ends of the stack so far
 			if (is_stacked) part.start = part.value < 0 ? min : max;
+			else part.start = 0;
 
-			// This part is in front of the ones before it. Where it would hide the end of a shorter one, it stops to show it.
-			if (is_overlapping)
-				for (const {value} of parts.slice(0, index))
-					if (Math.sign(value) === Math.sign(part.value) && Math.abs(value) < Math.abs(part.value)) part.stops.push(value);
-
-			part.stops.sort((a, b) => Math.abs(a) - Math.abs(b));
-			part.stops.push(part.start + part.value);
-
-			min = Math.min(min, part.stops.at(-1));
-			max = Math.max(max, part.stops.at(-1));
+			part.end = part.start + part.value;
+			min = Math.min(min, part.end);
+			max = Math.max(max, part.end);
 		}
 
 		// In a stack only the outer ends are round
-		for (const part of parts) part.is_round = !is_stacked || part.stops.at(-1) === min || part.stops.at(-1) === max;
+		for (const part of parts) part.is_round = !is_stacked || part.end === min || part.end === max;
 
 		return [min, max];
 	}
@@ -694,7 +681,7 @@ export class Bar extends HTMLElement {
 
 		this.#part_count = 1;
 		for (const item of this.#items) this.#part_count = Math.max(this.#part_count, item.parts.length);
-		this.#lane_count = this.#options?.layout === "side_by_side" ? this.#part_count : 1;
+		this.#lane_count = this.#options?.layout === "stacked" ? 1 : this.#part_count;
 
 		this.#focused_index = -1;
 		this.#render_legend();
@@ -891,43 +878,25 @@ export class Bar extends HTMLElement {
 		const is_horizontal = this.#is_horizontal();
 		const bar_path = is_horizontal ? Bar.#bar_path_horizontal : Bar.#bar_path_vertical;
 		const zero = scale(0);
-
-		// Several values share their edges, so those go on whole pixels of the screen. On a soft edge the part behind would shine through.
-		const snap = (value) => this.#part_count > 1 ? Math.round(value * devicePixelRatio) / devicePixelRatio : value;
-		const bar_start = snap(across);
-		const bar_size = snap(size);
-		const lane_gap = Math.min(Bar.#part_gap, bar_size / this.#lane_count / 4);
-		const lane_size = (bar_size - lane_gap * (this.#lane_count - 1)) / this.#lane_count;
+		const lane_gap = Math.min(Bar.#part_gap, size / this.#lane_count / 4);
+		const lane_size = (size - lane_gap * (this.#lane_count - 1)) / this.#lane_count;
 		let markup = '';
 
 		for (const [part_index, part] of this.#items[index].parts.entries()) {
 			if (part.value === null) continue;
 
-			const lane_start = bar_start + (lane_size + lane_gap) * (part_index % this.#lane_count);
-			let path = '';
-			let start = part.start;
+			const lane_start = across + (lane_size + lane_gap) * (part_index % this.#lane_count);
+			const from = scale(part.start);
+			const to = scale(part.end);
 
-			for (const [stop_index, stop] of part.stops.entries()) {
-				const from = scale(start);
-				const to = scale(stop);
-				const is_last = stop_index === part.stops.length - 1;
+			// In a stack the gap goes after the part before, so that one ends exactly at its value. A short part gives it at most half its length.
+			const gap = part.start === 0 ? 0 : Math.sign(to - from) * Math.min(Bar.#part_gap, Math.abs(to - from) / 2);
+			const path = bar_path(lane_start, lane_size, to, from + gap, part.is_round ? Bar.#bar_radius : 0);
 
-				// Too close to the next stop for a gap: the two ends look the same anyway
-				if (!is_last && Math.abs(scale(part.stops[stop_index + 1]) - to) < Bar.#part_gap * 2) continue;
-
-				// The gap goes after a stop, so what ends there ends exactly at its value. A short piece gives it at most half its length.
-				const gap = start === 0 ? 0 : Math.sign(to - from) * Math.min(Bar.#part_gap, Math.abs(to - from) / 2);
-
-				path += bar_path(lane_start, lane_size, to, from + gap, is_last && part.is_round ? Bar.#bar_radius : 0);
-				start = stop;
-			}
-
-			// A single value fades toward the zero line. Several are solid, or the ones behind would show through.
+			// A single value fades toward the zero line. Several are solid, so each keeps the color it has in the legend.
 			let fill = `style="fill: ${escape_HTML(part.color)}"`;
 			if (this.#part_count === 1) {
-				const end = scale(part.value);
-
-				markup += is_horizontal ? this.#gradient_markup(index, part.color, end, 0, zero, 0) : this.#gradient_markup(index, part.color, 0, end, 0, zero);
+				markup += is_horizontal ? this.#gradient_markup(index, part.color, to, 0, zero, 0) : this.#gradient_markup(index, part.color, 0, to, 0, zero);
 				fill = `fill="url(#${this.#uid}_gradient_${index})"`;
 			}
 
