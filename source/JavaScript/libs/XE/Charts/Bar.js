@@ -1,51 +1,50 @@
 /*
-	window.x.Bar.build(data, options);
-
-	data: [
-		{
-			"name": string,
-			"value": number/numeric string/null, or a list of them for a bar with several values,
-			"color": CSS color string, or a list with one per value (optional)
-		}
-	]
-
-	options: {
-		"direction": "vertical"/"horizontal",
-		"layout": "side_by_side"/"stacked",
-		"values": [
+	window.x.Bar.build({
+		"data": [
 			{
 				"name": string,
-				"color": CSS color string (optional),
-				"negative_color": CSS color string (optional, used below zero)
+				"values": [
+					{
+						"name": string (optional),
+						"value": number/numeric string/null,
+						"color": CSS color string (optional)
+					}
+				]
 			}
 		],
-		"color": CSS color string,
-		"name_axis": {
-			"formatter": (item) => string
-		},
-		"value_axis": {
-			"visible": true/false,
-			"formatter": (value) => string
-		},
-		"tooltip": {
-			"name": (item) => string,
-			"value": (item, index) => string
-		},
-		"legend": {
-			"visible": true/false
-		},
-		"empty": string
-	}
 
-	Bars with several values:
-		"values" describes each value once, in the order of the lists in the data. The names show in the tooltip and the legend.
-		The tooltip's "value" runs once for each value: item.value is the list, and index says which one it is.
+		"options": {
+			"direction": "vertical"/"horizontal",
+			"layout": "side_by_side"/"stacked",
+			"name_axis": {
+				"formatter": (bar) => string
+			},
+			"value_axis": {
+				"visible": true/false,
+				"formatter": (value) => string
+			},
+			"tooltip": {
+				"name": (bar) => string,
+				"value": (item, bar) => string
+			},
+			"legend": {
+				"visible": true/false
+			},
+			"empty": string
+		}
+	});
 
-	Layouts of those bars:
-		side_by_side (default): all start at zero, next to each other.
+	Every bar is one object that holds everything it shows: its name, and a list with one value or more.
+		A value without a color gets a default one, a value without a name isn't in the legend.
+		Values with the same name belong together. The legend shows the name once, with the color of the first one.
+		Formatters get copies of these objects: bar is an entry of "data", item an entry of its "values".
+
+	Layouts of bars with several values:
+		side_by_side (default): all start at zero, next to each other in the order of the list. A null keeps its place free.
 		stacked: each starts where the one before it ends, so together they reach the total. Values below zero stack in the other direction.
 
-	The layout can change at any time, the data stays the same:
+	The data and the options can change at any time:
+		chart.data = new_data;
 		chart.options = {...chart.options, "layout": "stacked"};
 */
 
@@ -90,7 +89,10 @@ export class Bar extends HTMLElement {
 
 	/////////// APIs
 
-	static build(data, options = null) {
+	static build({
+		data,
+		options = null
+	}) {
 		const chart = document.createElement("x-chart-bar");
 		chart.options = options;
 		chart.data = data;
@@ -114,51 +116,45 @@ export class Bar extends HTMLElement {
 	}
 
 	/*
-		An item is one bar, and each of its values is a part of that bar.
-		Formatters receive item.data: a copy of the caller's item with name as a string and value as the number the bar was drawn from,
-		or the list of them. The caller's object is never changed.
+		Inside this class an item is one bar, and each of its values is a part of that bar.
+		A series is what belongs together in all bars: the values with the same name, or without a name those at the same position.
+		Formatters receive "data": copies of the caller's objects, with names as strings and values as the numbers the bars were drawn from. The caller's objects are never changed.
 	*/
-	static #resolve_items(data, options) {
+	static #resolve_data(data, options) {
 		const items = [];
+		const series = new Map();
 
-		if (!Array.isArray(data)) return items;
-
-		for (const item of data) {
-			const name = String(item?.name ?? '');
-			const is_list = Array.isArray(item?.value);
-			const numbers = [];
+		for (const bar of data) {
+			const bar_name = String(bar?.name ?? '');
+			const values = [];
 			const parts = [];
 
-			for (const [index, entry] of (is_list ? item.value : [item?.value]).entries()) {
-				const value = Bar.#to_number(entry);
+			for (const [index, entry] of (Array.isArray(bar?.values) ? bar.values : []).entries()) {
+				const name = String(entry?.name ?? '');
+				const value = Bar.#to_number(entry?.value);
+				const key = name === '' ? index : name;
+				const series_index = series.get(key)?.index ?? series.size;
+				const color = String(entry?.color ?? Bar.#default_colors[series_index % Bar.#default_colors.length]);
+				const part_data = {...entry, name, value};
 
-				numbers.push(value);
-				parts.push({value, color: Bar.#resolve_color(options, index, value, item)});
+				if (!series.has(key)) series.set(key, {index: series_index, name, color});
+
+				values.push(part_data);
+				parts.push({data: part_data, name, value, color, series_index});
 			}
 
 			const [min, max] = Bar.#place_parts(parts, options?.layout);
 
 			items.push({
-				data: {...item, name, value: is_list ? numbers : numbers[0]},
-				name,
+				data: {...bar, name: bar_name, values},
+				name: bar_name,
 				parts,
 				min,
 				max
 			});
 		}
 
-		return items;
-	}
-
-	// The item's own color wins, then the one "values" has for this value, then the defaults.
-	static #resolve_color(options, index, value = null, item = null) {
-		const own_color = Array.isArray(item?.color) ? item.color[index] : item?.color;
-		const description = options?.values?.[index];
-		const negative_color = value < 0 ? description?.negative_color : null;
-		const first_color = index === 0 ? options?.color : null;
-		const default_color = Bar.#default_colors[index % Bar.#default_colors.length];
-
-		return String(own_color ?? negative_color ?? description?.color ?? first_color ?? default_color);
+		return {items, series};
 	}
 
 	/*
@@ -248,7 +244,7 @@ export class Bar extends HTMLElement {
 	#height = 0;
 	#layout = null;
 	#hover_index = -1;
-	#focused_index = -1; // The value picked out by the legend.
+	#focused_index = -1; // The series picked out by the legend.
 	/*
 		Where the hover is drawn now and where it is heading, both { position, offset, follow }:
 		position: start of the hovered band along the category axis (x for vertical bars, y for horizontal),
@@ -449,7 +445,7 @@ export class Bar extends HTMLElement {
 					font-variant-numeric: tabular-nums;
 				}
 
-				/* A single value has no name after it, so it goes to the right edge. */
+				/* A single value without a name after it goes to the right edge. */
 				.tooltip_value:last-child {
 					grid-column: 2 / -1;
 					justify-self: end;
@@ -677,25 +673,26 @@ export class Bar extends HTMLElement {
 
 	// The data and the options decide together what the parts are, so a change to either one starts here.
 	#refresh() {
-		this.#items = Bar.#resolve_items(this.#data, this.#options);
+		const {items, series} = Bar.#resolve_data(this.#data, this.#options);
+
+		this.#items = items;
 
 		this.#part_count = 1;
 		for (const item of this.#items) this.#part_count = Math.max(this.#part_count, item.parts.length);
 		this.#lane_count = this.#options?.layout === "stacked" ? 1 : this.#part_count;
 
 		this.#focused_index = -1;
-		this.#render_legend();
+		this.#render_legend(series);
 		this.#render();
 	}
 
-	// Only bars with several values that have names need one.
-	#render_legend() {
-		const descriptions = this.#options?.values;
+	#render_legend(series) {
 		let markup = '';
 
-		if (this.#part_count > 1 && Array.isArray(descriptions) && this.#options?.legend?.visible !== false)
-			for (const [index, description] of descriptions.slice(0, this.#part_count).entries())
-				markup += `<button type="button" class="legend_item" data-index="${index}"><span class="swatch" style="background: ${escape_HTML(Bar.#resolve_color(this.#options, index))}"></span>${escape_HTML(description?.name)}</button>`;
+		if (this.#options?.legend?.visible !== false)
+			for (const {index, name, color} of series.values())
+				if (name !== '')
+					markup += `<button type="button" class="legend_item" data-index="${index}"><span class="swatch" style="background: ${escape_HTML(color)}"></span>${escape_HTML(name)}</button>`;
 
 		this.#legend.innerHTML = markup;
 	}
@@ -900,7 +897,7 @@ export class Bar extends HTMLElement {
 				fill = `fill="url(#${this.#uid}_gradient_${index})"`;
 			}
 
-			markup += `<path class="part" data-index="${part_index}" d="${path}" ${fill}></path>`;
+			markup += `<path class="part" data-index="${part.series_index}" d="${path}" ${fill}></path>`;
 		}
 
 		const origin = is_horizontal ? `${Bar.#round(zero)}px 0` : `0 ${Bar.#round(zero)}px`;
@@ -1080,7 +1077,7 @@ export class Bar extends HTMLElement {
 		this.#apply_focus();
 	}
 
-	// Picks out one value in every bar, or none for -1.
+	// Picks out one series in every bar, or none for -1.
 	#apply_focus() {
 		const index = this.#focused_index;
 
@@ -1127,20 +1124,19 @@ export class Bar extends HTMLElement {
 	#tooltip_rows_markup(item) {
 		let markup = '';
 
-		for (const [index, part] of item.parts.entries()) {
-			markup += `<span class="swatch" style="background: ${escape_HTML(part.color)}"></span><span class="tooltip_value">${escape_HTML(this.#tooltip_value_text(item, index))}</span>`;
-			if (this.#part_count > 1) markup += `<span class="tooltip_name">${escape_HTML(this.#options?.values?.[index]?.name)}</span>`;
+		for (const part of item.parts) {
+			markup += `<span class="swatch" style="background: ${escape_HTML(part.color)}"></span><span class="tooltip_value">${escape_HTML(this.#tooltip_value_text(item, part))}</span>`;
+			if (item.parts.length > 1 || part.name !== '') markup += `<span class="tooltip_name">${escape_HTML(part.name)}</span>`;
 		}
 
 		return markup;
 	}
 
-	#tooltip_value_text(item, index) {
-		const value = item.parts[index].value;
-		if (value === null) return '—';
+	#tooltip_value_text(item, part) {
+		if (part.value === null) return '—';
 		const formatter = this.#options?.tooltip?.value;
-		if (typeof formatter === "function") return String(formatter(item.data, index));
-		return this.#format_value(value);
+		if (typeof formatter === "function") return String(formatter(part.data, item.data));
+		return this.#format_value(part.value);
 	}
 }
 
