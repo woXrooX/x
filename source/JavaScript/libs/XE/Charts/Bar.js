@@ -4,13 +4,21 @@
 	data: [
 		{
 			"name": string,
-			"value": number/numeric string/null,
-			"color": CSS color string (optional)
+			"value": number/numeric string/null, or a list of them for a bar with several values,
+			"color": CSS color string, or a list with one per value (optional)
 		}
 	]
 
 	options: {
 		"direction": "vertical"/"horizontal",
+		"layout": "overlapping"/"side_by_side"/"stacked",
+		"values": [
+			{
+				"name": string,
+				"color": CSS color string (optional),
+				"negative_color": CSS color string (optional, used below zero)
+			}
+		],
 		"color": CSS color string,
 		"name_axis": {
 			"formatter": (item) => string
@@ -21,10 +29,25 @@
 		},
 		"tooltip": {
 			"name": (item) => string,
-			"value": (item) => string
+			"value": (item, index) => string
+		},
+		"legend": {
+			"visible": true/false
 		},
 		"empty": string
 	}
+
+	Bars with several values:
+		"values" describes each value once, in the order of the lists in the data. The names show in the tooltip and the legend.
+		The tooltip's "value" runs once for each value: item.value is the list, and index says which one it is.
+
+	Layouts of those bars:
+		overlapping (default): all start at zero, later values in front. Where a longer bar covers a shorter one, a thin gap marks the end of the shorter one.
+		side_by_side: all start at zero, next to each other.
+		stacked: each starts where the one before it ends, so together they reach the total. Values below zero stack in the other direction.
+
+	The layout can change at any time, the data stays the same:
+		chart.options = {...chart.options, "layout": "stacked"};
 */
 
 
@@ -36,12 +59,13 @@ export class Bar extends HTMLElement {
 	/////////////////////////// Static
 
 	/////////// Variables
-	static #default_color = "var(--color-brand, #6366f1)";
+	static #default_colors = ["var(--color-brand, #6366f1)", "#e05252", "#4cbb6c", "#e0a13a", "#9b6cd9", "#3bb8b0"];
 	static #instance_counter = 0;
 	static #bar_ratio = 0.64;
 	static #bar_max_width = 56;
 	static #bar_radius = 6;
 	static #bar_extra = 3; // Added to every bar's thickness, but always leaves 2px between neighbours.
+	static #part_gap = 2; // Between the parts of one bar, when it has several values.
 	static #tick_length = 5;
 	static #label_gap = 8;
 	static #tick_spacing = 56;
@@ -90,20 +114,90 @@ export class Bar extends HTMLElement {
 		return Math.min(Math.max(value, min), max);
 	}
 
-	// Formatters receive item.data: a copy of the caller's item with name as a string
-	// and value as the number the bar was drawn from. The caller's object is never changed.
+	/*
+		An item is one bar, and each of its values is a part of that bar.
+		Formatters receive item.data: a copy of the caller's item with name as a string and value as the number the bar was drawn from,
+		or the list of them. The caller's object is never changed.
+	*/
 	static #resolve_items(data, options) {
-		if (!Array.isArray(data)) return [];
-		return data.map((item) => {
-			const name = String(item?.name ?? "");
-			const value = Bar.#to_number(item?.value);
-			return {
-				data: { ...item, name, value },
+		const items = [];
+
+		if (!Array.isArray(data)) return items;
+
+		for (const item of data) {
+			const name = String(item?.name ?? '');
+			const is_list = Array.isArray(item?.value);
+			const numbers = [];
+			const parts = [];
+
+			for (const [index, entry] of (is_list ? item.value : [item?.value]).entries()) {
+				const value = Bar.#to_number(entry);
+
+				numbers.push(value);
+				parts.push({value, color: Bar.#resolve_color(options, index, value, item)});
+			}
+
+			const [min, max] = Bar.#place_parts(parts, options?.layout);
+
+			items.push({
+				data: {...item, name, value: is_list ? numbers : numbers[0]},
 				name,
-				value,
-				color: String(item?.color ?? options?.color ?? Bar.#default_color)
-			};
-		});
+				parts,
+				min,
+				max
+			});
+		}
+
+		return items;
+	}
+
+	// The item's own color wins, then the one "values" has for this value, then the defaults.
+	static #resolve_color(options, index, value = null, item = null) {
+		const own_color = Array.isArray(item?.color) ? item.color[index] : item?.color;
+		const description = options?.values?.[index];
+		const negative_color = value < 0 ? description?.negative_color : null;
+		const first_color = index === 0 ? options?.color : null;
+		const default_color = Bar.#default_colors[index % Bar.#default_colors.length];
+
+		return String(own_color ?? negative_color ?? description?.color ?? first_color ?? default_color);
+	}
+
+	/*
+		The one place where the layouts differ, apart from side by side parts each getting a lane of their own.
+		Every part gets a start and its stops, as values, not pixels. It's drawn from the start through each stop, with a gap after every stop but the last.
+		Returns how far the whole bar reaches below and above zero.
+	*/
+	static #place_parts(parts, layout) {
+		const is_stacked = layout === "stacked";
+		const is_overlapping = !is_stacked && layout !== "side_by_side";
+		let min = 0;
+		let max = 0;
+
+		for (const [index, part] of parts.entries()) {
+			part.start = 0;
+			part.stops = [];
+
+			if (part.value === null) continue;
+
+			// Values above and below zero pile up on their own side, so min and max are also the two ends of the stack so far
+			if (is_stacked) part.start = part.value < 0 ? min : max;
+
+			// This part is in front of the ones before it. Where it would hide the end of a shorter one, it stops to show it.
+			if (is_overlapping)
+				for (const {value} of parts.slice(0, index))
+					if (Math.sign(value) === Math.sign(part.value) && Math.abs(value) < Math.abs(part.value)) part.stops.push(value);
+
+			part.stops.sort((a, b) => Math.abs(a) - Math.abs(b));
+			part.stops.push(part.start + part.value);
+
+			min = Math.min(min, part.stops.at(-1));
+			max = Math.max(max, part.stops.at(-1));
+		}
+
+		// In a stack only the outer ends are round
+		for (const part of parts) part.is_round = !is_stacked || part.stops.at(-1) === min || part.stops.at(-1) === max;
+
+		return [min, max];
 	}
 
 	// Ticks at 1, 2 or 5 × 10^n steps. Ticks are integer multiples of the step,
@@ -161,10 +255,13 @@ export class Bar extends HTMLElement {
 	#data = [];
 	#options = {};
 	#items = [];
+	#part_count = 1; // The most values any bar has.
+	#lane_count = 1; // How many parts sit next to each other in a bar.
 	#width = 0;
 	#height = 0;
 	#layout = null;
 	#hover_index = -1;
+	#focused_index = -1; // The value picked out by the legend.
 	/*
 		Where the hover is drawn now and where it is heading, both { position, offset, follow }:
 		position: start of the hovered band along the category axis (x for vertical bars, y for horizontal),
@@ -188,8 +285,8 @@ export class Bar extends HTMLElement {
 	#hover_band;
 	#tooltip;
 	#tooltip_title;
-	#tooltip_value;
-	#tooltip_swatch;
+	#tooltip_rows;
+	#legend;
 	#measure_text;
 
 	/////////// APIs
@@ -210,10 +307,16 @@ export class Bar extends HTMLElement {
 					font-size: var(--x-chart-bar-font-size, 12px);
 				}
 
-				.plot {
-					position: relative;
+				.wrapper {
+					display: flex;
+					flex-direction: column;
 					width: 100%;
 					height: 100%;
+				}
+
+				.plot {
+					position: relative;
+					flex: 1 1 auto;
 					min-height: var(--x-chart-bar-min-height, 400px);
 				}
 
@@ -259,8 +362,17 @@ export class Bar extends HTMLElement {
 					opacity: 0.35;
 				}
 
-				.bar.active {
+				/* Not for bars with several values: it would turn a light gray part white. */
+				.bars:not(.multiple) .bar.active {
 					filter: brightness(1.12) saturate(1.1);
+				}
+
+				.part {
+					transition: opacity ${Bar.#hover_duration}ms ${Bar.#hover_easing};
+				}
+
+				.bars.focused .part:not(.active) {
+					opacity: 0.35;
 				}
 
 				.bars.pending .bar {
@@ -339,15 +451,25 @@ export class Bar extends HTMLElement {
 					font-weight: 600;
 				}
 
-				.tooltip_row {
-					display: flex;
+				.tooltip_rows {
+					display: grid;
+					grid-template-columns: auto auto 1fr;
 					align-items: center;
-					gap: 6px;
+					gap: 2px 6px;
 				}
 
 				.tooltip_value {
-					margin-left: auto;
 					font-variant-numeric: tabular-nums;
+				}
+
+				/* A single value has no name after it, so it goes to the right edge. */
+				.tooltip_value:last-child {
+					grid-column: 2 / -1;
+					justify-self: end;
+				}
+
+				.tooltip_name {
+					opacity: 0.7;
 				}
 
 				.swatch {
@@ -355,6 +477,43 @@ export class Bar extends HTMLElement {
 					width: 10px;
 					height: 10px;
 					border-radius: 3px;
+				}
+
+				.legend {
+					flex: none;
+					display: flex;
+					flex-wrap: wrap;
+					justify-content: center;
+					gap: 4px 12px;
+					padding-top: 8px;
+					color: var(--x-chart-bar-text-color, currentColor);
+				}
+
+				.legend:empty {
+					display: none;
+				}
+
+				.legend_item {
+					display: inline-flex;
+					align-items: center;
+					gap: 6px;
+					padding: 2px 4px;
+					border: 0;
+					border-radius: 4px;
+					background: none;
+					color: inherit;
+					font: inherit;
+					cursor: pointer;
+					transition: opacity 150ms ease;
+				}
+
+				.legend_item:focus-visible {
+					outline: 2px solid var(--x-chart-bar-focus-color, currentColor);
+					outline-offset: 2px;
+				}
+
+				.legend.focused .legend_item:not(.active) {
+					opacity: 0.45;
 				}
 
 				@media (prefers-reduced-motion: reduce) {
@@ -374,17 +533,17 @@ export class Bar extends HTMLElement {
 					}
 				}
 			</style>
-			<div class="plot">
-				<div class="hover_band"></div>
-				<svg class="chart"></svg>
-				<div class="tooltip">
-					<div class="tooltip_title"></div>
-					<div class="tooltip_row">
-						<span class="swatch"></span>
-						<span class="tooltip_value"></span>
+			<div class="wrapper">
+				<div class="plot">
+					<div class="hover_band"></div>
+					<svg class="chart"></svg>
+					<div class="tooltip">
+						<div class="tooltip_title"></div>
+						<div class="tooltip_rows"></div>
 					</div>
+					<svg class="measure" aria-hidden="true"><text></text></svg>
 				</div>
-				<svg class="measure" aria-hidden="true"><text></text></svg>
+				<div class="legend"></div>
 			</div>
 		`;
 
@@ -393,13 +552,18 @@ export class Bar extends HTMLElement {
 		this.#hover_band = root.querySelector(".hover_band");
 		this.#tooltip = root.querySelector(".tooltip");
 		this.#tooltip_title = root.querySelector(".tooltip_title");
-		this.#tooltip_value = root.querySelector(".tooltip_value");
-		this.#tooltip_swatch = root.querySelector(".swatch");
+		this.#tooltip_rows = root.querySelector(".tooltip_rows");
+		this.#legend = root.querySelector(".legend");
 		this.#measure_text = root.querySelector("svg.measure text");
 
 		this.#plot.addEventListener("pointermove", this.#on_pointer_move);
 		this.#plot.addEventListener("pointerdown", this.#on_pointer_move);
 		this.#plot.addEventListener("pointerleave", this.#on_pointer_leave);
+
+		this.#legend.addEventListener("pointerover", this.#on_legend_enter);
+		this.#legend.addEventListener("pointerout", this.#on_legend_leave);
+		this.#legend.addEventListener("focusin", this.#on_legend_enter);
+		this.#legend.addEventListener("focusout", this.#on_legend_leave);
 	}
 
 	get data() {
@@ -408,8 +572,7 @@ export class Bar extends HTMLElement {
 
 	set data(value) {
 		this.#data = Array.isArray(value) ? value : [];
-		this.#items = Bar.#resolve_items(this.#data, this.#options);
-		this.#render();
+		this.#refresh();
 	}
 
 	get options() {
@@ -418,8 +581,7 @@ export class Bar extends HTMLElement {
 
 	set options(value) {
 		this.#options = value && typeof value === "object" ? value : {};
-		this.#items = Bar.#resolve_items(this.#data, this.#options);
-		this.#render();
+		this.#refresh();
 	}
 
 	connectedCallback() {
@@ -501,6 +663,16 @@ export class Bar extends HTMLElement {
 		this.#hide_tooltip();
 	};
 
+	#on_legend_enter = (event) => {
+		const item = event.target.closest(".legend_item");
+		if (item) this.#set_focus(Number(item.dataset.index));
+	};
+
+	#on_legend_leave = (event) => {
+		const next = event.relatedTarget instanceof Element ? event.relatedTarget.closest(".legend_item") : null;
+		if (!next) this.#set_focus(-1);
+	};
+
 	#is_horizontal() {
 		return this.#options?.direction === "horizontal";
 	}
@@ -514,6 +686,31 @@ export class Bar extends HTMLElement {
 	#domain(ticks, min, max) {
 		if (this.#show_value_axis()) return [ticks[0], ticks[ticks.length - 1]];
 		return [min, max > min ? max : min + 1];
+	}
+
+	// The data and the options decide together what the parts are, so a change to either one starts here.
+	#refresh() {
+		this.#items = Bar.#resolve_items(this.#data, this.#options);
+
+		this.#part_count = 1;
+		for (const item of this.#items) this.#part_count = Math.max(this.#part_count, item.parts.length);
+		this.#lane_count = this.#options?.layout === "side_by_side" ? this.#part_count : 1;
+
+		this.#focused_index = -1;
+		this.#render_legend();
+		this.#render();
+	}
+
+	// Only bars with several values that have names need one.
+	#render_legend() {
+		const descriptions = this.#options?.values;
+		let markup = '';
+
+		if (this.#part_count > 1 && Array.isArray(descriptions) && this.#options?.legend?.visible !== false)
+			for (const [index, description] of descriptions.slice(0, this.#part_count).entries())
+				markup += `<button type="button" class="legend_item" data-index="${index}"><span class="swatch" style="background: ${escape_HTML(Bar.#resolve_color(this.#options, index))}"></span>${escape_HTML(description?.name)}</button>`;
+
+		this.#legend.innerHTML = markup;
 	}
 
 	#render() {
@@ -539,13 +736,14 @@ export class Bar extends HTMLElement {
 		let min = 0;
 		let max = 0;
 		for (const item of this.#items) {
-			if (item.value === null) continue;
-			min = Math.min(min, item.value);
-			max = Math.max(max, item.value);
+			min = Math.min(min, item.min);
+			max = Math.max(max, item.max);
 		}
 
 		if (this.#is_horizontal()) this.#svg.innerHTML = this.#render_horizontal(min, max, font_size);
 		else this.#svg.innerHTML = this.#render_vertical(min, max, font_size);
+
+		this.#apply_focus();
 	}
 
 	// Categories along the bottom, values up the left side.
@@ -575,9 +773,8 @@ export class Bar extends HTMLElement {
 
 		const [domain_min, domain_max] = this.#domain(ticks, min, max);
 		const scale_y = (value) => bottom - (value - domain_min) / (domain_max - domain_min) * (bottom - top);
-		const zero_y = scale_y(0);
 		const band = (right - left) / items.length;
-		const bar_size = Math.max(1, Math.min(Math.min(band * Bar.#bar_ratio, Bar.#bar_max_width) + Bar.#bar_extra, band - 2));
+		const bar_size = Math.max(1, Math.min(Math.min(band * Bar.#bar_ratio, Bar.#bar_max_width * this.#lane_count) + Bar.#bar_extra, band - 2));
 
 		let grid = "";
 		ticks.forEach((tick, index) => {
@@ -590,7 +787,6 @@ export class Bar extends HTMLElement {
 		const label_step = Math.max(1, Math.ceil(font_size * 3 / band));
 		const label_width = band * label_step - 6;
 
-		let defs = "";
 		let bars = "";
 		let axis = "";
 		items.forEach((item, index) => {
@@ -602,16 +798,11 @@ export class Bar extends HTMLElement {
 				if (text) axis += `<text x="${round(center)}" y="${round(bottom + tick_length + label_gap)}" text-anchor="middle" dominant-baseline="hanging">${escape_HTML(text)}</text>`;
 			}
 
-			if (item.value === null) return;
-
-			const y_end = scale_y(item.value);
-			const path = Bar.#bar_path_vertical(center - bar_size / 2, bar_size, y_end, zero_y, Bar.#bar_radius);
-			defs += this.#gradient_markup(index, item.color, 0, y_end, 0, zero_y);
-			bars += this.#bar_markup(index, path, `0 ${round(zero_y)}px`);
+			bars += this.#bar_markup(index, center - bar_size / 2, bar_size, scale_y);
 		});
 
 		this.#layout = { horizontal: false, left, right, top, bottom, band, bar_size, bar_center: band / 2 };
-		return `<defs>${defs}</defs>${grid}<g class="${this.#bars_class()}">${bars}</g>${axis}`;
+		return `${grid}<g class="${this.#bars_class()}">${bars}</g>${axis}`;
 	}
 
 	// Values along the bottom; each row has its name on top and its bar underneath.
@@ -649,7 +840,6 @@ export class Bar extends HTMLElement {
 
 		const [domain_min, domain_max] = this.#domain(ticks, min, max);
 		const scale_x = (value) => left + (value - domain_min) / (domain_max - domain_min) * (right - left);
-		const zero_x = scale_x(0);
 		const band = (bottom - top) / items.length;
 
 		// Each row stacks a name line and a bar, centered in the row.
@@ -657,7 +847,7 @@ export class Bar extends HTMLElement {
 		const name_space = Math.ceil(font_size) + Bar.#name_gap;
 		const show_names = band >= name_space + 6;
 		const bar_room = show_names ? band - name_space : band;
-		const bar_size = Math.max(1, Math.min(Math.min(bar_room * Bar.#bar_ratio, Bar.#bar_max_thickness) + Bar.#bar_extra, bar_room - 2));
+		const bar_size = Math.max(1, Math.min(Math.min(bar_room * Bar.#bar_ratio, Bar.#bar_max_thickness * this.#lane_count) + Bar.#bar_extra, bar_room - 2));
 		const block_size = (show_names ? name_space : 0) + bar_size;
 		const block_offset = (band - block_size) / 2;
 		const bar_offset = block_offset + (show_names ? name_space : 0);
@@ -669,7 +859,6 @@ export class Bar extends HTMLElement {
 			if (show_value_axis) grid += `<text x="${x}" y="${round(bottom + label_gap)}" text-anchor="middle" dominant-baseline="hanging">${escape_HTML(value_texts[index])}</text>`;
 		});
 
-		let defs = "";
 		let bars = "";
 		let names = "";
 		items.forEach((item, index) => {
@@ -680,16 +869,11 @@ export class Bar extends HTMLElement {
 				if (text) names += `<text class="name" x="${round(left)}" y="${round(row_top + block_offset)}" text-anchor="start" dominant-baseline="hanging">${escape_HTML(text)}</text>`;
 			}
 
-			if (item.value === null) return;
-
-			const x_end = scale_x(item.value);
-			const path = Bar.#bar_path_horizontal(row_top + bar_offset, bar_size, x_end, zero_x, Bar.#bar_radius);
-			defs += this.#gradient_markup(index, item.color, x_end, 0, zero_x, 0);
-			bars += this.#bar_markup(index, path, `${round(zero_x)}px 0`);
+			bars += this.#bar_markup(index, row_top + bar_offset, bar_size, scale_x);
 		});
 
 		this.#layout = { horizontal: true, left, right, top, bottom, band, bar_size, bar_center: bar_offset + bar_size / 2 };
-		return `<defs>${defs}</defs>${grid}<g class="${this.#bars_class()}">${bars}</g>${names}`;
+		return `${grid}<g class="${this.#bars_class()}">${bars}</g>${names}`;
 	}
 
 	// Solid at the far end (x1, y1), fading toward the zero line (x2, y2); works for negative bars too.
@@ -699,13 +883,66 @@ export class Bar extends HTMLElement {
 		return `<linearGradient id="${this.#uid}_gradient_${index}" gradientUnits="userSpaceOnUse" x1="${round(x1)}" y1="${round(y1)}" x2="${round(x2)}" y2="${round(y2)}"><stop offset="0" style="stop-color: ${safe_color}"></stop><stop offset="1" style="stop-color: ${safe_color}; stop-opacity: 0.55"></stop></linearGradient>`;
 	}
 
-	#bar_markup(index, path, origin) {
+	/*
+		One bar with all its parts in a group, so they grow, fade and light up as one.
+		across and size are where the bar starts on the name axis and how thick it is. scale turns a value into its place on the value axis.
+	*/
+	#bar_markup(index, across, size, scale) {
+		const is_horizontal = this.#is_horizontal();
+		const bar_path = is_horizontal ? Bar.#bar_path_horizontal : Bar.#bar_path_vertical;
+		const zero = scale(0);
+
+		// Several values share their edges, so those go on whole pixels of the screen. On a soft edge the part behind would shine through.
+		const snap = (value) => this.#part_count > 1 ? Math.round(value * devicePixelRatio) / devicePixelRatio : value;
+		const bar_start = snap(across);
+		const bar_size = snap(size);
+		const lane_gap = Math.min(Bar.#part_gap, bar_size / this.#lane_count / 4);
+		const lane_size = (bar_size - lane_gap * (this.#lane_count - 1)) / this.#lane_count;
+		let markup = '';
+
+		for (const [part_index, part] of this.#items[index].parts.entries()) {
+			if (part.value === null) continue;
+
+			const lane_start = bar_start + (lane_size + lane_gap) * (part_index % this.#lane_count);
+			let path = '';
+			let start = part.start;
+
+			for (const [stop_index, stop] of part.stops.entries()) {
+				const from = scale(start);
+				const to = scale(stop);
+				const is_last = stop_index === part.stops.length - 1;
+
+				// Too close to the next stop for a gap: the two ends look the same anyway
+				if (!is_last && Math.abs(scale(part.stops[stop_index + 1]) - to) < Bar.#part_gap * 2) continue;
+
+				// The gap goes after a stop, so what ends there ends exactly at its value. A short piece gives it at most half its length.
+				const gap = start === 0 ? 0 : Math.sign(to - from) * Math.min(Bar.#part_gap, Math.abs(to - from) / 2);
+
+				path += bar_path(lane_start, lane_size, to, from + gap, is_last && part.is_round ? Bar.#bar_radius : 0);
+				start = stop;
+			}
+
+			// A single value fades toward the zero line. Several are solid, or the ones behind would show through.
+			let fill = `style="fill: ${escape_HTML(part.color)}"`;
+			if (this.#part_count === 1) {
+				const end = scale(part.value);
+
+				markup += is_horizontal ? this.#gradient_markup(index, part.color, end, 0, zero, 0) : this.#gradient_markup(index, part.color, 0, end, 0, zero);
+				fill = `fill="url(#${this.#uid}_gradient_${index})"`;
+			}
+
+			markup += `<path class="part" data-index="${part_index}" d="${path}" ${fill}></path>`;
+		}
+
+		const origin = is_horizontal ? `${Bar.#round(zero)}px 0` : `0 ${Bar.#round(zero)}px`;
 		const delay = this.#animation_state === "playing" ? index * Bar.#animation_stagger : 0;
-		return `<path class="bar" data-index="${index}" d="${path}" fill="url(#${this.#uid}_gradient_${index})" style="transform-origin: ${origin}; animation-delay: ${delay}ms"></path>`;
+
+		return `<g class="bar" data-index="${index}" style="transform-origin: ${origin}; animation-delay: ${delay}ms">${markup}</g>`;
 	}
 
 	#bars_class() {
 		let bars_class = this.#is_horizontal() ? "bars horizontal" : "bars";
+		if (this.#part_count > 1) bars_class += " multiple";
 		if (this.#animation_state === "waiting") bars_class += " pending";
 		else if (this.#animation_state === "playing") bars_class += " animate";
 		return bars_class;
@@ -719,8 +956,7 @@ export class Bar extends HTMLElement {
 			const item = this.#items[index];
 			this.#hover_index = index;
 			this.#tooltip_title.textContent = this.#tooltip_title_text(item);
-			this.#tooltip_value.textContent = this.#tooltip_value_text(item);
-			this.#tooltip_swatch.style.background = item.color;
+			this.#tooltip_rows.innerHTML = this.#tooltip_rows_markup(item);
 			this.#set_active(index);
 
 			// Reading a size right after changing the DOM forces a layout, so measure once here
@@ -868,6 +1104,24 @@ export class Bar extends HTMLElement {
 		for (const bar of group.querySelectorAll(".bar")) bar.classList.toggle("active", Number(bar.dataset.index) === index);
 	}
 
+	#set_focus(index) {
+		if (index === this.#focused_index) return;
+
+		this.#focused_index = index;
+		this.#apply_focus();
+	}
+
+	// Picks out one value in every bar, or none for -1.
+	#apply_focus() {
+		const index = this.#focused_index;
+
+		this.#legend.classList.toggle("focused", index >= 0);
+		for (const item of this.#legend.querySelectorAll(".legend_item")) item.classList.toggle("active", Number(item.dataset.index) === index);
+
+		this.#svg.querySelector(".bars")?.classList.toggle("focused", index >= 0);
+		for (const part of this.#svg.querySelectorAll(".part")) part.classList.toggle("active", Number(part.dataset.index) === index);
+	}
+
 	#measure(text) {
 		this.#measure_text.textContent = text;
 		return this.#measure_text.getComputedTextLength();
@@ -901,11 +1155,23 @@ export class Bar extends HTMLElement {
 		return String(typeof formatter === "function" ? formatter(item.data) : item.name);
 	}
 
-	#tooltip_value_text(item) {
-		if (item.value === null) return "—";
+	#tooltip_rows_markup(item) {
+		let markup = '';
+
+		for (const [index, part] of item.parts.entries()) {
+			markup += `<span class="swatch" style="background: ${escape_HTML(part.color)}"></span><span class="tooltip_value">${escape_HTML(this.#tooltip_value_text(item, index))}</span>`;
+			if (this.#part_count > 1) markup += `<span class="tooltip_name">${escape_HTML(this.#options?.values?.[index]?.name)}</span>`;
+		}
+
+		return markup;
+	}
+
+	#tooltip_value_text(item, index) {
+		const value = item.parts[index].value;
+		if (value === null) return '—';
 		const formatter = this.#options?.tooltip?.value;
-		if (typeof formatter === "function") return String(formatter(item.data));
-		return this.#format_value(item.value);
+		if (typeof formatter === "function") return String(formatter(item.data, index));
+		return this.#format_value(value);
 	}
 }
 
