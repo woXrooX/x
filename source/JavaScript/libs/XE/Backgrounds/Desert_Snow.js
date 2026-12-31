@@ -36,9 +36,9 @@
 	Color mode: read from window.x.Color_Mode when it's added, then follows the
 	"x.event.Color_Mode" window event. The night palette follows Core.css's --color-brand-hue.
 
-	Phone tilt works by itself on Android. iPhones only pass it on after the user has allowed it, which has to
-	be asked from a user gesture, so call element.request_tilt_permission() from your own click handler.
-	Browsers only have it on https pages.
+	Phone tilt works by itself on Android. iPhones only pass it on after the user has allowed it, and only ask
+	right after a tap, so there the first tap on the page brings up the question. Safari and Chrome only have
+	it on https pages.
 
 	How the air works:
 		It's a coarse grid of wind speeds covering the scene, a small version of how games simulate smoke.
@@ -602,17 +602,6 @@ export default class Desert_Snow extends HTMLElement {
 		this.#balls = [];
 	}
 
-	// For browsers that ask before they pass the tilt on, like Safari on iPhones. Resolves to whether it's allowed.
-	async request_tilt_permission() {
-		if (this.#reduce_motion || typeof DeviceOrientationEvent === "undefined") return false;
-		if (typeof DeviceOrientationEvent.requestPermission !== "function") return true;
-
-		try { return await DeviceOrientationEvent.requestPermission() === "granted"; }
-
-		// Rejected when not called from a user gesture
-		catch { return false; }
-	}
-
 
 	/////////// Helpers
 
@@ -673,8 +662,15 @@ export default class Desert_Snow extends HTMLElement {
 		window.addEventListener("touchmove", this.#handle_pointer_move, {signal, passive: true});
 		window.addEventListener("touchend", this.#handle_pointer_leave, {signal});
 		window.addEventListener("touchcancel", this.#handle_pointer_leave, {signal});
-		// Stays silent as long as it isn't allowed, see request_tilt_permission()
+		// Stays silent on iPhones until the user has allowed it, see #handle_tap()
 		window.addEventListener("deviceorientation", this.#handle_tilt, {signal});
+
+		/*
+			Touch screens only. On the document, because iPhones don't tell the window about taps on an empty part
+			of the page. In the capture phase, because x-link and others stop their clicks on the way up.
+		*/
+		if (window.matchMedia("(pointer: coarse)").matches)
+			document.addEventListener("click", this.#handle_tap, {signal, capture: true});
 	}
 
 	//// Sizing
@@ -1054,6 +1050,18 @@ export default class Desert_Snow extends HTMLElement {
 
 		// In the hand a phone leans back by about 45 degrees. That leaves 0.7 of gravity along the screen.
 		this.#phone_tilt = Math.atan(pull / 0.7) * 180 / Math.PI;
+	};
+
+	/*
+		iPhones only ask for the tilt right after a tap, so every tap tries it until the tilt arrives. The browser
+		remembers the answer, so nobody is asked twice.
+	*/
+	#handle_tap = () => {
+		// On Android it's there without asking
+		if (this.#phone_tilt !== null) return;
+
+		// Rejected when the click came from a script instead of a finger
+		window.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
 	};
 
 	//// Tilt
