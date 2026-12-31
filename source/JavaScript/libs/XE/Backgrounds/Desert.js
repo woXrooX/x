@@ -634,14 +634,40 @@ export default class Desert extends HTMLElement {
 		this.#pointer_target_y = 0;
 	};
 
-	// Phones: tilt drives the parallax. The first reading is treated as neutral.
+	/*
+		Phones: tilt drives the parallax. The first reading is treated as neutral.
+		gamma is the phone's tilt to the side and beta its tilt up and down, but they don't turn with
+		the page. In landscape they'd trade places, so both are worked out again for the page.
+	*/
 	#handle_orientation = (event) => {
 		if (event.gamma === null || event.beta === null) return;
 
-		this.#tilt_baseline ??= {gamma: event.gamma, beta: event.beta};
-		const tilt_range = Desert.#tilt_range;
-		this.#pointer_target_x = Desert.#clamp_unit((event.gamma - this.#tilt_baseline.gamma) / tilt_range);
-		this.#pointer_target_y = Desert.#clamp_unit((event.beta - this.#tilt_baseline.beta) / tilt_range);
+		const beta = event.beta * Math.PI / 180;
+		const gamma = event.gamma * Math.PI / 180;
+
+		// How much gravity pulls toward the phone's right side, its lower end and its back
+		const pull_right = Math.cos(beta) * Math.sin(gamma);
+		const pull_down = Math.sin(beta);
+		const pull_back = Math.cos(beta) * Math.cos(gamma);
+
+		/*
+			How far the page is turned. An iPad counts screen.orientation from landscape, but its sensor
+			from portrait, like the older window.orientation. Computers don't have that one.
+		*/
+		const turn = (window.orientation ?? screen.orientation.angle) * Math.PI / 180;
+
+		// The same pull toward the page's right side and its lower end
+		const page_right = pull_right * Math.cos(turn) + pull_down * Math.sin(turn);
+		const page_down = pull_down * Math.cos(turn) - pull_right * Math.sin(turn);
+
+		// The page's own gamma and beta. In portrait they're the phone's.
+		const tilt_x = Math.atan(page_right / pull_back);
+		const tilt_y = Math.atan2(page_down, pull_back / Math.cos(tilt_x));
+
+		this.#tilt_baseline ??= {x: tilt_x, y: tilt_y};
+		const tilt_range = Desert.#tilt_range * Math.PI / 180;
+		this.#pointer_target_x = Desert.#clamp_unit((tilt_x - this.#tilt_baseline.x) / tilt_range);
+		this.#pointer_target_y = Desert.#clamp_unit((tilt_y - this.#tilt_baseline.y) / tilt_range);
 	};
 
 
