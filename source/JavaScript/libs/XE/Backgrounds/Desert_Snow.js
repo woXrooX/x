@@ -1044,8 +1044,12 @@ export default class Desert_Snow extends HTMLElement {
 		// How much gravity pulls toward the phone's right side and toward its lower end, from -1 to 1
 		const pull_right = Math.cos(beta) * Math.sin(gamma);
 		const pull_down = Math.sin(beta);
-		// The page turns when the phone is held sideways, the sensor's directions don't
-		const turn = screen.orientation.angle * Math.PI / 180;
+		/*
+			The page turns when the phone is held sideways, the sensor's directions don't. An iPad counts
+			screen.orientation from landscape, but its sensor from portrait, like the older window.orientation.
+			Computers don't have that one.
+		*/
+		const turn = (window.orientation ?? screen.orientation.angle) * Math.PI / 180;
 		const pull = pull_right * Math.cos(turn) + pull_down * Math.sin(turn);
 
 		// In the hand a phone leans back by about 45 degrees. That leaves 0.7 of gravity along the screen.
