@@ -27,9 +27,9 @@
 	"x.event.Color_Mode" window event. Switching animates a sunset / sunrise.
 	The night palette follows Core.css's --color-brand-hue.
 
-	Phone tilt works by itself on Android. iOS only sends tilt after the user
-	grants permission, which has to be asked from a user gesture, so call
-	element.request_tilt_permission() from your own click handler.
+	Phone tilt works by itself on Android. iPhones and iPads only pass it on after the user has
+	allowed it, and only ask right after a tap, so there the first tap on the page brings up the
+	question. Safari and Chrome only have it on https pages.
 */
 
 export default class Desert extends HTMLElement {
@@ -271,10 +271,8 @@ export default class Desert extends HTMLElement {
 	#pointer_x = 0;
 	#pointer_y = 0;
 	#tilt_baseline = null;
-	#tilt_listening = false;
-
-	// Only iOS asks for permission; everywhere else tilt is allowed from the start
-	#tilt_permitted = typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission !== "function";
+	#tilt_x = 0;
+	#tilt_y = 0;
 
 	#frame_id = null;
 	#resize_timer = null;
@@ -365,29 +363,11 @@ export default class Desert extends HTMLElement {
 		window.removeEventListener("pointermove", this.#handle_pointer_move);
 		document.documentElement.removeEventListener("mouseleave", this.#handle_mouse_leave);
 		window.removeEventListener("deviceorientation", this.#handle_orientation);
-		this.#tilt_listening = false;
+		document.removeEventListener("click", this.#handle_tap, {capture: true});
 
 		// The parent's positioning stays on purpose, see #set_up_parent()
 		this.#release_footer_element();
 		this.#parent_element = null;
-	}
-
-	// iOS only: call from a user gesture (e.g. a click handler). Resolves to whether tilt is active.
-	async request_tilt_permission() {
-		if (this.#reduce_motion || typeof DeviceOrientationEvent === "undefined") return false;
-
-		if (!this.#tilt_permitted) {
-			try { if (await DeviceOrientationEvent.requestPermission() !== "granted") return false; }
-
-			// Rejected when not called from a user gesture
-			catch { return false; }
-
-			this.#tilt_permitted = true;
-		}
-
-		if (this.#parent_element) this.#listen_to_tilt();
-
-		return true;
 	}
 
 
@@ -483,14 +463,16 @@ export default class Desert extends HTMLElement {
 		window.addEventListener("pointermove", this.#handle_pointer_move);
 		document.documentElement.addEventListener("mouseleave", this.#handle_mouse_leave);
 
-		if (this.#tilt_permitted) this.#listen_to_tilt();
-	}
-
-	#listen_to_tilt() {
-		if (this.#tilt_listening) return;
-
+		// Stays silent on iPhones and iPads until the user has allowed it, see #handle_tap()
 		window.addEventListener("deviceorientation", this.#handle_orientation);
-		this.#tilt_listening = true;
+
+		/*
+			Touch screens only. On the document, because iPhones don't tell the window about taps on an
+			empty part of the page. In the capture phase, because x-link and others stop their clicks on
+			the way up.
+		*/
+		if (window.matchMedia("(pointer: coarse)").matches)
+			document.addEventListener("click", this.#handle_tap, {capture: true});
 	}
 
 	// devicePixelRatio changes (e.g. moving the window to another screen) don't resize the parent
@@ -565,10 +547,14 @@ export default class Desert extends HTMLElement {
 		// Timed from the start, not from page load
 		this.#next_shooting_time ??= time_s + Desert.#first_shooting_delay;
 
+		// The mouse and the tilt add up. A sensor never stops sending, so it would overwrite the mouse.
+		const target_x = Desert.#clamp_unit(this.#pointer_target_x + this.#tilt_x);
+		const target_y = Desert.#clamp_unit(this.#pointer_target_y + this.#tilt_y);
+
 		// Ease toward the target so layers glide instead of snapping
 		const ease = Math.min(1, delta_s * Desert.#parallax_ease);
-		this.#pointer_x += (this.#pointer_target_x - this.#pointer_x) * ease;
-		this.#pointer_y += (this.#pointer_target_y - this.#pointer_y) * ease;
+		this.#pointer_x += (target_x - this.#pointer_x) * ease;
+		this.#pointer_y += (target_y - this.#pointer_y) * ease;
 
 		// Move day_amount toward the target at a constant rate
 		const day_step = delta_s / Desert.#mode_transition_seconds;
@@ -661,13 +647,25 @@ export default class Desert extends HTMLElement {
 		const page_down = pull_down * Math.cos(turn) - pull_right * Math.sin(turn);
 
 		// The page's own gamma and beta. In portrait they're the phone's.
-		const tilt_x = Math.atan(page_right / pull_back);
-		const tilt_y = Math.atan2(page_down, pull_back / Math.cos(tilt_x));
+		const page_gamma = Math.atan(page_right / pull_back);
+		const page_beta = Math.atan2(page_down, pull_back / Math.cos(page_gamma));
 
-		this.#tilt_baseline ??= {x: tilt_x, y: tilt_y};
+		this.#tilt_baseline ??= {gamma: page_gamma, beta: page_beta};
 		const tilt_range = Desert.#tilt_range * Math.PI / 180;
-		this.#pointer_target_x = Desert.#clamp_unit((tilt_x - this.#tilt_baseline.x) / tilt_range);
-		this.#pointer_target_y = Desert.#clamp_unit((tilt_y - this.#tilt_baseline.y) / tilt_range);
+		this.#tilt_x = Desert.#clamp_unit((page_gamma - this.#tilt_baseline.gamma) / tilt_range);
+		this.#tilt_y = Desert.#clamp_unit((page_beta - this.#tilt_baseline.beta) / tilt_range);
+	};
+
+	/*
+		iPhones and iPads only ask for the tilt right after a tap, so every tap tries it until the tilt
+		arrives. The browser remembers the answer, so nobody is asked twice.
+	*/
+	#handle_tap = () => {
+		// On Android it's there without asking
+		if (this.#tilt_baseline !== null) return;
+
+		// Rejected when the click came from a script instead of a finger
+		window.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
 	};
 
 
