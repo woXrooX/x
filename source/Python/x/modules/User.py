@@ -575,10 +575,18 @@ if __name__ != "__main__":
 		def update_session():
 			if "user" not in session: return False
 
+			# NOTE: The session cookie is signed but not encrypted, so anyone who has it can read it.
+			# Name each column, never select "users".*, and leave out sensitive ones like the password or verification codes.
 			data = PostgreSQL.execute(
 				SQL="""
 					SELECT
-						"users".*,
+						"users"."id",
+						"users"."username",
+						"users"."eMail",
+						"users"."first_name",
+						"users"."last_name",
+						"users"."profile_picture",
+						"users"."app_color_mode",
 						"user_authenticity_statuses"."name" AS "authenticity_status",
 						"languages"."code" AS "app_language"
 					FROM "users"

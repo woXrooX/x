@@ -25,20 +25,31 @@ def eMail_confirmation(request):
 
 		int_verification_code = int(request.form["verification_code"])
 
+
+		user = PostgreSQL.execute(
+			SQL="""SELECT "eMail_verification_code" FROM "users" WHERE "id" = %s LIMIT 1;""",
+			params=[session["user"]["id"]],
+			fetch_type="one"
+		)
+
+		if "error" in user or user["data"] is None: return Response.make(type="error", message="database_error")
+
+
 		# Check if verification code does not match then increment the counter
-		if int_verification_code != session["user"]["eMail_verification_code"]:
+		if int_verification_code != user["data"]["eMail_verification_code"]:
 			data = PostgreSQL.execute(
 				SQL="""UPDATE "users" SET "eMail_verification_attempts_count" = "eMail_verification_attempts_count" + 1 WHERE "id" = %s;""",
 				params=[session["user"]["id"]]
 			)
+
 			if "error" in data: return Response.make(type="error", message="database_error")
 
-			User.update_session()
+
 
 			return Response.make(type="warning", message="eMail_confirmation_code_did_not_match", field="verification_code")
 
 		# Success | Match
-		if int_verification_code == session["user"]["eMail_verification_code"]:
+		if int_verification_code == user["data"]["eMail_verification_code"]:
 			data = PostgreSQL.execute(
 				SQL="""
 					UPDATE "users" SET
@@ -49,11 +60,16 @@ def eMail_confirmation(request):
 				""",
 				params=[Globals.USER_AUTHENTICITY_STATUSES["authorized"]["id"], session["user"]["id"]]
 			)
+
 			if "error" in data: return Response.make(type="error", message="database_error")
+
 
 			User.update_session()
 
+
 			redirect = unquote(request.args.get("redirect")) if "redirect" in request.args else "/"
+
+
 
 			return Response.make(
 				type="success",

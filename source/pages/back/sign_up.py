@@ -34,7 +34,8 @@ def sign_up(request):
 
 
 
-			session["user"] = user_create_res["user"]
+			# Only the id, User.update_session() fills in the rest
+			session["user"] = {"id": user_create_res["user"]["id"]}
 			session.permanent = True
 
 			if not User.update_session(): Log.warning("sign_up.py->User.update_session()")
